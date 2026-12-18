@@ -132,7 +132,7 @@ In \`frontend/\` run:
 This makes \`frontend/dist/\`:
 
     dist/index.html
-    dist/css/   the UI kit's *.mdpi.min.css and index.css (app styles + theme)
+    dist/css/   the UI kit's *.mdpi.min.css and index.css (the theme's own file, or the generic styles)
     dist/js/    the UI kit's *.sm.ui.min.js and index.js (the app)
 
 Put the contents of \`dist/\` on your web server. The page talks to Boomi

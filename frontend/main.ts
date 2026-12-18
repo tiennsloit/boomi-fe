@@ -20,7 +20,9 @@ const theme = String(import.meta.env.VITE_UI_THEME || "generic").trim().toLowerC
 if (THEMES[theme]) {
   const style = document.createElement("style");
   style.dataset.theme = theme;
-  style.textContent = THEMES[theme];
+  // A theme is the customer's index.css, as it is. It sets margin: 0 for the
+  // device's full-width screen; in a desktop browser keep the page centred.
+  style.textContent = THEMES[theme] + "\n.r-view.custom-ui-background { margin: 0 auto; }\n";
   document.head.append(style);
 }
 if (theme !== "generic" && !THEMES[theme]) {

@@ -2,7 +2,8 @@
 //
 //   dist/index.html              the page: index.jsx's markup with the links below
 //   dist/css/<kit>.min.css       the device UI kit's stylesheet (from vendor/)
-//   dist/css/index.css           this app's styles (styles.css + the chosen theme)
+//   dist/css/index.css           a customer theme (frontend/themes/<id>.css) copied
+//                                as it is, or styles.css for the generic look
 //   dist/js/<kit>.min.js         the device UI kit's script (from vendor/)
 //   dist/js/index.js             index.ts and its imports, bundled
 //
@@ -12,6 +13,7 @@
 // folder (the launcher's settings vault brings them), never in the repository.
 
 import fs from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { bundleUi, envFile, here, readEnv } from "./ui-bundle.mjs";
 
@@ -38,18 +40,24 @@ if (!kitCss.length || !kitJs.length) {
   console.warn("Warning: no UI kit in frontend/vendor/ (its *.mdpi.min.css and *.sm.ui.min.js). Load it from the vault in the Boomi Launcher.");
 }
 
-// App styles, then the customer's theme on top.
+// index.css. A customer's theme is that customer's own index.css: copied exactly
+// as it is (its WARNING header, tokens and image URLs), never mixed with
+// styles.css, which only stands in for the device look when running locally.
+// The generic look has no customer file, so it ships styles.css.
 const theme = String(env.VITE_UI_THEME || "generic").trim().toLowerCase();
-let css = fs.readFileSync(join(here, "styles.css"), "utf8");
+const themeFile = join(here, "themes", `${theme}.css`);
+let cssFile = join(here, "styles.css");
 if (theme !== "generic") {
-  const themeFile = join(here, "themes", `${theme}.css`);
   if (fs.existsSync(themeFile)) {
-    css += `\n\n/* Theme: ${theme} */\n` + fs.readFileSync(themeFile, "utf8");
+    cssFile = themeFile;
   } else {
     console.warn(`Warning: theme "${theme}" is not on this computer (frontend/themes/${theme}.css); using the generic look.`);
   }
 }
+const css = fs.readFileSync(cssFile);
 fs.writeFileSync(join(outDir, "css", "index.css"), css);
+// The CSS is served from a CDN: a new ?v= makes browsers fetch the changed file.
+const cssVersion = createHash("sha256").update(css).digest("hex").slice(0, 8);
 
 const count = await bundleUi(join(outDir, "js", "index.js"));
 
@@ -62,7 +70,7 @@ const markup = fs.readFileSync(join(here, "index.jsx"), "utf8").trim();
 const html = [
   "<!DOCTYPE html>",
   ...kitCss.map((name) => `<link rel="stylesheet" href="./css/${name}">`),
-  `<link rel="stylesheet" href="./css/index.css">${markup}`,
+  `<link rel="stylesheet" href="./css/index.css?v=${cssVersion}">${markup}`,
   "",
   ...(libUrl ? [`<script src="${attr(libUrl)}"></script>`] : []),
   ...kitJs.map((name) => `<script src="./js/${name}"></script>`),
@@ -71,4 +79,4 @@ const html = [
 ].join("\n");
 fs.writeFileSync(join(outDir, "index.html"), html);
 
-console.log(`dist/ built from ${envFile}: index.html, css/ (${[...kitCss, "index.css"].join(", ")}), js/ (${[...kitJs, "index.js"].join(", ")}); ${count} VITE_* value(s); theme ${theme}`);
+console.log(`dist/ built from ${envFile}: index.html, css/ (${[...kitCss, "index.css"].join(", ")}), js/ (${[...kitJs, "index.js"].join(", ")}); ${count} VITE_* value(s); theme ${cssFile === themeFile ? theme : "generic"}`);
