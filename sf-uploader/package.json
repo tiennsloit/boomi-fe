@@ -1,0 +1,47 @@
+{
+  "name": "sf-uploader",
+  "version": "1.0.7",
+  "description": "Salesforce OAuth2 test tool launcher",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "server": "node server.js",
+    "dist": "electron-builder --mac dmg --arm64",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "electron": "^45.3.1",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Tien Nguyen Song",
+  "build": {
+    "appId": "com.local.sf-uploader",
+    "productName": "Salesforce OAuth2 Test Tool",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "launcher.html",
+      "server.js",
+      "public/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "${productName} ${version}"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "name": "sync-tool",
+  "version": "1.0.4",
+  "description": "Boomi Customer Sync: lists, checks and bundles the shared code for a customer folder",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "launch": "electron . --launcher",
+    "vault": "node vault-cli.js",
+    "cli": "node cli.js",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --mac dmg --arm64",
+    "icon": "electron scripts/make-icon.js",
+    "web": "electron . --web"
+  },
+  "devDependencies": {
+    "electron": "^45.3.1",
+    "electron-builder": "^26.18.0"
+  },
+  "author": "Tien Nguyen Song",
+  "license": "UNLICENSED",
+  "private": true,
+  "build": {
+    "appId": "com.local.sync-tool",
+    "productName": "Boomi Customer Sync",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "launcher-main.js",
+      "preload-launcher.js",
+      "vault-cli.js",
+      "lib/**/*",
+      "public/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ]
+    },
+    "dmg": {
+      "title": "${productName} ${version}"
+    }
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1171.0",
+    "@aws-sdk/credential-providers": "^3.1171.0"
+  }
+}

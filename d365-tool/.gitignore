@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.DS_Store
+.env
+defaults.local.json
+demo/*.gif
+demo/*.mp4
+# The icon lives in build/ and must be committed (the root .gitignore ignores build/).
+!build/

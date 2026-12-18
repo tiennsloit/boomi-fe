@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dynamics 365 + SharePoint Tool</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 15px system-ui, sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #1b1b1b; }
+  h1 { font-size: 20px; }
+  fieldset { border: 1px solid #ccc; border-radius: 8px; margin: 16px 0; padding: 12px 16px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #444; }
+  input[type=text], input[type=password], select { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #bbb; border-radius: 6px; }
+  button { margin: 12px 6px 0 0; padding: 8px 16px; border: 0; border-radius: 6px; background: #0b6bcb; color: #fff; cursor: pointer; }
+  button.alt { background: #777; } button:disabled { background: #9ab; cursor: default; }
+  pre { background: #f5f5f5; padding: 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: #1a7f37; } .err { color: #c62828; }
+  details { margin: 8px 0; } summary { cursor: pointer; } code { background: #f0f0f0; padding: 1px 4px; border-radius: 4px; }
+  .demo .sensitive { -webkit-text-security: disc; }
+  .demo #guide { display: none; }
+  #demoBanner { display: none; background: #b3261e; color: #fff; padding: 6px 12px; border-radius: 6px; margin: 8px 0; font-size: 13px; }
+  .demo #demoBanner { display: block; }
+  .toolbar { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #444; }
+  .loc { border: 1px solid #ddd; border-radius: 6px; padding: 6px 10px; margin: 6px 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Dynamics 365 + SharePoint Tool</h1>
+<div class="toolbar"><label style="margin:0;display:flex;gap:6px;align-items:center"><input type="checkbox" id="demoToggle"> Demo mode (hide IDs, URLs, tokens; redact results; hide setup guide)</label></div>
+<div id="simBanner" style="display:none;background:#f9a825;color:#1b1b1b;padding:6px 12px;border-radius:6px;margin:8px 0;font-size:13px;font-weight:600"></div>
+<div id="demoBanner">DEMO MODE: values are masked on screen. Untick to edit fields visibly.</div>
+
+<fieldset>
+  <legend>1. Get access tokens</legend>
+  <label>Profile (prefilled from <span id="defaultsSource">defaults</span>; edit any field below)</label>
+  <select id="profile"></select>
+  <button id="checkBtn" class="alt" style="margin-top:6px">Check this profile</button>
+  <button id="checkAllBtn" class="alt" style="margin-top:6px">Check all profiles</button>
+  <span style="font-size:12px;color:#666">no secret or sign-in needed; enter the secret to also test tokens, Dataverse and SharePoint</span>
+  <div id="checkStatus"></div>
+  <label>Tenant (GUID or contoso.onmicrosoft.com)</label>
+  <input type="text" class="sensitive" id="tenant" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000">
+  <label>Application (client) ID</label>
+  <input type="text" class="sensitive" id="clientId" autocomplete="off" placeholder="00000000-0000-0000-0000-000000000000">
+  <label>Client secret (client credentials; optional for user flows). Paste the secret <b>Value</b>, not the Secret ID</label>
+  <input type="password" id="clientSecret" autocomplete="off" placeholder="paste secret value (never saved by this tool)">
+  <button id="secretLinkBtn" class="alt" type="button" style="margin-top:6px">Get client secret in Entra (opens this app's Certificates &amp; secrets)</button>
+  <div id="secretHelp" style="font-size:12px;color:#666;margin-top:4px">There: <b>Client secrets</b> &rarr; <b>New client secret</b> &rarr; copy the <b>Value</b> column right away, then paste it above. Entra shows the Value <b>only once</b>, when the secret is created: an existing secret's Value is masked and cannot be copied, so if you did not save it, create a new one. Never use the Secret ID.</div>
+  <label>Dynamics org URL</label>
+  <input type="text" class="sensitive" id="orgUrl" placeholder="https://yourorg.crm5.dynamics.com">
+  <label>Get a token for</label>
+  <select id="resource">
+    <option value="dataverse">Dataverse (Dynamics 365 API)</option>
+    <option value="graph">Microsoft Graph (SharePoint)</option>
+  </select>
+  <button id="ccBtn">Client credentials</button>
+  <button id="deviceBtn">Device code login</button>
+  <button id="loginBtn" class="alt">Login in browser (auth code + PKCE)</button>
+  <button id="refreshBtn" class="alt">Use refresh token</button>
+  <div id="tokenStatus"></div>
+  <label>Refresh token</label>
+  <input type="text" class="sensitive" id="refreshToken" placeholder="filled after a user login; also mints a token for the other resource">
+  <label>Dataverse access token</label>
+  <input type="text" class="sensitive" id="dvToken" placeholder="or paste one">
+  <label>Graph access token</label>
+  <input type="text" class="sensitive" id="graphToken" placeholder="or paste one">
+</fieldset>
+
+<fieldset id="guide">
+  <legend>Setup guide: flows and how to configure Microsoft Entra / Dynamics</legend>
+  <details open>
+    <summary><b>One-time setup (all flows)</b></summary>
+    <ol>
+      <li><b>Entra admin center</b> (entra.microsoft.com) → App registrations → your app. Copy <b>Application (client) ID</b> and <b>Directory (tenant) ID</b>.</li>
+      <li>Create a secret under <b>Certificates &amp; secrets</b> (for client credentials). Copy its <b>Value</b> right away, not the Secret ID.</li>
+      <li>Two different tokens are needed: one for <b>Dataverse</b> (reads document locations) and one for <b>Graph</b> (uploads to SharePoint). A token for one does not work for the other. This is why the Dataverse call fails with a Graph token.</li>
+    </ol>
+  </details>
+  <details>
+    <summary><b>A. Client credentials</b> — app only, no user login, no refresh token</summary>
+    <p><b>Graph/SharePoint:</b> API permissions → Add → Microsoft Graph → <b>Application permissions</b> → <code>Sites.ReadWrite.All</code> (or <code>Sites.Selected</code>) → <b>Grant admin consent</b>.</p>
+    <p><b>Dataverse:</b> the app needs an <b>Application User</b>: Power Platform admin center → Environments → your environment → Settings → Users + permissions → <b>Application users</b> → New app user → pick the app → choose the business unit and a <b>security role</b> that can read Document Location (and the records you query). No API permission is needed for the token itself.</p>
+    <p><b>In this tool:</b> fill tenant, client ID, secret, org URL → choose the resource → <b>Client credentials</b>. The scope sent is <code>&lt;org&gt;/.default</code> or <code>https://graph.microsoft.com/.default</code>.</p>
+    <p><b>Errors:</b> <code>AADSTS7000215</code> wrong secret (used the Secret ID?); <code>401</code> from Dataverse → Application User or role missing, or you used the Graph token.</p>
+  </details>
+  <details>
+    <summary><b>B. Device code login</b> — signs in as a user, gives a refresh token</summary>
+    <p><b>Entra:</b> Authentication → <b>Allow public client flows = Yes</b>. API permissions → add <b>Dynamics CRM → user_impersonation</b> (delegated) and <b>Microsoft Graph → Sites.ReadWrite.All</b> (delegated), grant consent.</p>
+    <p><b>In this tool:</b> choose the resource → <b>Device code login</b> → enter the code on the page that opens → sign in. The user needs a Dynamics license/role and SharePoint access. Then use <b>Use refresh token</b> to get the other resource's token without logging in again.</p>
+    <p><b>Errors:</b> <code>AADSTS7000218</code> public client flows not enabled: either set <b>Allow public client flows = Yes</b>, or fill in the Client secret before clicking Device code login (the tool then sends it when redeeming the code); <code>AADSTS65001</code> consent missing.</p>
+  </details>
+  <details>
+    <summary><b>C. Browser login (auth code + PKCE)</b> — user login, gives a refresh token</summary>
+    <p><b>Entra:</b> Authentication → add a platform → <b>Mobile and desktop applications</b> (or Web if you use a secret) → redirect URI <code>http://localhost:3838/callback</code>. Same delegated permissions as B.</p>
+    <p><b>In this tool:</b> <b>Login in browser</b> → sign in in the popup. Tokens appear automatically.</p>
+    <p><b>Errors:</b> <code>AADSTS50011</code> redirect URI mismatch.</p>
+  </details>
+  <details>
+    <summary><b>D. Password grant (ROPC)</b> — not supported</summary>
+    <p>It fails for accounts with MFA, Conditional Access, or federation, and Microsoft recommends against it. Use B or C instead.</p>
+  </details>
+  <details>
+    <summary><b>Document locations and upload</b></summary>
+    <p>In Dynamics, SharePoint integration stores a <b>Document Location</b> record per folder, linked to a record (account, opportunity…). Enter that record's ID, list its locations, then click <b>Use as upload folder</b> and upload with the Graph token. The folder URL must be a <code>…sharepoint.com</code> URL; the tool finds the right document library and creates missing sub-folders. Files over 4 MB use a resumable upload session.</p>
+  </details>
+</fieldset>
+
+<fieldset>
+  <legend>2. Dataverse: document locations</legend>
+  <label>Regarding record ID (GUID of the account, opportunity, …)</label>
+  <input type="text" class="sensitive" id="regardingId" placeholder="GUID of an Account (open the Account in Dynamics, copy id= from the URL)">
+  <button id="whoamiBtn" class="alt">Who am I (test token)</button>
+  <button id="locBtn">List document locations</button>
+  <div id="dvStatus"></div>
+
+  <label>Raw Dataverse query (GET, relative to <code>/api/data/v9.2/</code>) — same as your curl</label>
+  <input type="text" class="sensitive" id="dvQuery">
+  <button id="dvQueryBtn">Run Dataverse query</button>
+  <button id="dvQueryReset" class="alt">Reset to document-locations query</button>
+  <div id="dvQueryStatus"></div>
+</fieldset>
+
+<fieldset>
+  <legend>Microsoft Graph query (check the SharePoint side)</legend>
+  <label>Raw Graph query (GET, relative to <code>/v1.0/</code>); uses the Graph token above</label>
+  <input type="text" class="sensitive" id="graphQuery" placeholder="sites/yourtenant.sharepoint.com:/sites/YourSite">
+  <button id="graphQueryBtn">Run Graph query</button>
+  <button class="alt" id="graphSiteBtn">Fill: site from folder URL</button>
+  <button class="alt" id="graphDrivesBtn">Fill: drives of that site</button>
+  <div id="graphQueryStatus"></div>
+</fieldset>
+
+<fieldset>
+  <legend>3. Upload to SharePoint (Microsoft Graph)</legend>
+  <label>Folder URL</label>
+  <input type="text" class="sensitive" id="folderUrl" placeholder="https://yourtenant.sharepoint.com/sites/YourSite/account/Name_GUID">
+  <label>File</label>
+  <input type="file" id="file">
+  <label>If the file already exists</label>
+  <select id="conflict">
+    <option value="rename">Rename the new file</option>
+    <option value="replace">Replace it</option>
+    <option value="fail">Fail</option>
+  </select>
+  <button id="uploadBtn">Upload</button>
+  <div id="uploadStatus"></div>
+</fieldset>
+
+<script>
+const $ = (id) => document.getElementById(id);
+// ---- demo mode ----
+let DEMO = false;
+function redact(t) {
+  return String(t)
+    .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, "[token hidden]")
+    .replace(/\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "$1-\u2026")
+    .replace(/\b[a-z0-9-]+(\.crm\d*\.(?:dynamics\.com|dynamics\.cn|microsoftdynamics\.us))/gi, "\u2022\u2022\u2022\u2022$1")
+    .replace(/\b[a-z0-9-]+\.sharepoint\.(com|us|cn|de)/gi, "\u2022\u2022\u2022\u2022.sharepoint.$1")
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "\u2022\u2022\u2022@\u2022\u2022\u2022");
+}
+function setDemo(on) {
+  DEMO = !!on; document.body.classList.toggle("demo", DEMO); $("demoToggle").checked = DEMO;
+  try { localStorage.setItem("demo", DEMO ? "1" : "0"); } catch {}
+}
+// ---- end demo mode ----
+function show(el, ok, msg) { el.innerHTML = `<pre class="${ok ? "ok" : "err"}"></pre>`; el.firstChild.textContent = DEMO ? redact(msg) : msg; }
+const post = async (url, body) => { const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); return { ok: r.ok, status: r.status, body: await r.json() }; };
+const errText = (b) => b.error + (b.detail && b.detail.error_codes ? "\nAADSTS codes: " + b.detail.error_codes.join(", ") : "");
+const cfg = () => ({ tenant: $("tenant").value.trim(), clientId: $("clientId").value.trim(), clientSecret: $("clientSecret").value.trim(), orgUrl: $("orgUrl").value.trim(), resource: $("resource").value });
+
+function applyToken(resource, d) {
+  $(resource === "graph" ? "graphToken" : "dvToken").value = d.access_token;
+  if (d.refresh_token) $("refreshToken").value = d.refresh_token;
+  show($("tokenStatus"), true, `Token obtained for ${resource}\nexpires_in: ${d.expires_in || "?"}s\nrefresh_token: ${d.refresh_token ? "yes" : "no"}\nscope: ${d.scope || "(n/a)"}`);
+}
+async function guarded(btn, fn) { btn.disabled = true; try { await fn(); } catch (e) { show($("tokenStatus"), false, e.message); } finally { btn.disabled = false; } }
+
+$("ccBtn").onclick = () => guarded($("ccBtn"), async () => {
+  const c = cfg(); const r = await post("/api/token", c);
+  r.ok ? applyToken(c.resource, r.body) : show($("tokenStatus"), false, errText(r.body));
+});
+$("refreshBtn").onclick = () => guarded($("refreshBtn"), async () => {
+  const c = cfg(); const r = await post("/api/token", { ...c, grant: "refresh_token", refreshToken: $("refreshToken").value.trim() });
+  r.ok ? applyToken(c.resource, r.body) : show($("tokenStatus"), false, errText(r.body));
+});
+$("deviceBtn").onclick = () => guarded($("deviceBtn"), async () => {
+  const c = cfg(); const s = await post("/api/device/start", c);
+  if (!s.ok) return show($("tokenStatus"), false, errText(s.body));
+  window.open(s.body.verification_uri, "_blank", "width=520,height=720");
+  show($("tokenStatus"), true, `Open ${s.body.verification_uri}\nEnter code: ${s.body.user_code}\nthen sign in. Waiting…`);
+  let wait = s.body.interval;
+  for (let i = 0; i < 180; i++) {
+    await new Promise((ok) => setTimeout(ok, wait * 1000));
+    const p = (await post("/api/device/poll", { tenant: c.tenant, clientId: c.clientId, deviceCode: s.body.device_code, clientSecret: c.clientSecret })).body;
+    if (p.status === "pending") { if (p.slow) wait += 5; continue; }
+    return p.status === "done" ? applyToken(c.resource, p) : show($("tokenStatus"), false, p.error || "Device flow failed");
+  }
+  show($("tokenStatus"), false, "Timed out waiting for sign-in");
+});
+$("loginBtn").onclick = () => guarded($("loginBtn"), async () => {
+  const c = cfg(); const s = await post("/api/oauth/start", c);
+  if (!s.ok) return show($("tokenStatus"), false, errText(s.body));
+  window.open(s.body.url, "_blank", "width=520,height=720");
+  show($("tokenStatus"), true, "Waiting for login in the popup…\nRedirect URI in Entra must be: " + s.body.redirect_uri);
+  for (let i = 0; i < 150; i++) {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    const p = await (await fetch("/api/oauth/result?state=" + s.body.state)).json();
+    if (p.status === "pending") continue;
+    return p.access_token ? applyToken(c.resource, p) : show($("tokenStatus"), false, p.error || "Login failed");
+  }
+  show($("tokenStatus"), false, "Timed out waiting for login");
+});
+
+$("whoamiBtn").onclick = async () => {
+  const r = await post("/api/dataverse/whoami", { orgUrl: $("orgUrl").value.trim(), token: $("dvToken").value.trim() });
+  show($("dvStatus"), r.ok, r.ok ? JSON.stringify(r.body, null, 2) : `${r.status}: ${r.body.error}`);
+};
+$("locBtn").onclick = async () => {
+  const r = await post("/api/dataverse/doclocations", { orgUrl: $("orgUrl").value.trim(), token: $("dvToken").value.trim(), regardingId: $("regardingId").value });
+  if (!r.ok) return show($("dvStatus"), false, `${r.status}: ${r.body.error}`);
+  const box = $("dvStatus"); box.innerHTML = `<p class="ok">${r.body.count} document location(s)</p>`;
+  for (const l of r.body.locations) {
+    const d = document.createElement("div"); d.className = "loc";
+    const t = document.createElement("div"); t.textContent = (txt => DEMO ? redact(txt) : txt)(`${l.name} — ${l.folderUrl || "(no absolute URL; relative: " + l.relativeurl + ")"}`);
+    d.appendChild(t);
+    if (l.folderUrl) { const b = document.createElement("button"); b.textContent = "Use as upload folder"; b.className = "alt"; b.onclick = () => { $("folderUrl").value = l.folderUrl; }; d.appendChild(b); }
+    box.appendChild(d);
+  }
+};
+
+$("uploadBtn").onclick = async () => {
+  const f = $("file").files[0];
+  if (!f) return show($("uploadStatus"), false, "Choose a file first");
+  if (!$("graphToken").value.trim()) return show($("uploadStatus"), false, "Get or paste a Graph access token first");
+  $("uploadBtn").disabled = true; show($("uploadStatus"), true, "Uploading " + f.name + " …");
+  try {
+    const r = await fetch("/api/sharepoint/upload", { method: "POST", headers: { "x-token": $("graphToken").value.trim(), "x-folder-url": encodeURIComponent($("folderUrl").value.trim()), "x-file-name": encodeURIComponent(f.name), "x-conflict": $("conflict").value }, body: f });
+    const d = await r.json();
+    show($("uploadStatus"), r.ok, r.ok ? JSON.stringify(d, null, 2) : `${r.status}: ${d.error}`);
+  } catch (e) { show($("uploadStatus"), false, e.message); }
+  finally { $("uploadBtn").disabled = false; }
+};
+
+$("demoToggle").onchange = () => setDemo($("demoToggle").checked);
+(function () { let on = new URLSearchParams(location.search).get("demo") === "1"; try { on = on || localStorage.getItem("demo") === "1"; } catch {} setDemo(on); })();
+
+// ---- defaults / profiles ----
+const FIELDS = ["resource", "tenant", "clientId", "clientSecret", "orgUrl", "regardingId", "folderUrl", "graphQuery"];
+let profiles = [];
+const SELECT = "sharepointdocumentlocationid,name,relativeurl,absoluteurl,_parentsiteorlocation_value";
+const locQuery = () => `sharepointdocumentlocations?$select=${SELECT}&$filter=_regardingobjectid_value eq ${$("regardingId").value.trim() || "<record-guid>"}`;
+let currentFlow = "client_credentials";
+function applyProfile(i) {
+  const p = profiles[i]; if (!p) return;
+  currentFlow = p.flow || "client_credentials";
+  for (const f of FIELDS) if (p[f] !== undefined && p[f] !== "") $(f).value = p[f];
+  $("dvQuery").value = locQuery();
+}
+fetch("/api/defaults").then((r) => r.json()).then((d) => {
+  profiles = d.profiles || []; $("defaultsSource").textContent = d.source;
+  if (d.banner) { $("simBanner").textContent = d.banner; $("simBanner").style.display = "block"; }
+  profiles.forEach((p, i) => $("profile").add(new Option(p.name || "Profile " + (i + 1), i)));
+  if (profiles.length) applyProfile(0); else $("dvQuery").value = locQuery();
+}).catch(() => { $("dvQuery").value = locQuery(); });
+$("profile").onchange = () => applyProfile(+$("profile").value);
+$("regardingId").addEventListener("input", () => { if (!$("dvQuery").dataset.edited) $("dvQuery").value = locQuery(); });
+$("dvQuery").addEventListener("input", () => { $("dvQuery").dataset.edited = "1"; });
+$("dvQueryReset").onclick = () => { delete $("dvQuery").dataset.edited; $("dvQuery").value = locQuery(); };
+
+function showQuery(el, r) {
+  const head = r.ok ? `GET ${r.body.url}\n\n` : "";
+  show(el, r.ok, r.ok ? head + JSON.stringify(r.body.data, null, 2) : `${r.status}: ${r.body.error}${r.body.detail ? "\n" + JSON.stringify(r.body.detail, null, 2) : ""}`);
+}
+$("dvQueryBtn").onclick = async () => showQuery($("dvQueryStatus"), await post("/api/dataverse/query", { orgUrl: $("orgUrl").value.trim(), token: $("dvToken").value.trim(), query: $("dvQuery").value }));
+$("graphQueryBtn").onclick = async () => showQuery($("graphQueryStatus"), await post("/api/graph/query", { token: $("graphToken").value.trim(), query: $("graphQuery").value }));
+function siteQueryFromFolder() {
+  try {
+    const u = new URL($("folderUrl").value.trim()); const seg = u.pathname.split("/").filter(Boolean);
+    return `sites/${u.hostname}` + (/^(sites|teams)$/i.test(seg[0] || "") && seg[1] ? `:/${seg[0]}/${seg[1]}` : "");
+  } catch { return ""; }
+}
+// root site: sites/host/drives ; sub-site: sites/host:/sites/x:/drives
+const drivesQuery = (site) => site + (site.includes(":/") ? ":" : "") + "/drives?$select=id,name,webUrl";
+$("graphSiteBtn").onclick = () => { $("graphQuery").value = siteQueryFromFolder() || "sites/yourtenant.sharepoint.com:/sites/YourSite"; };
+$("graphDrivesBtn").onclick = () => { $("graphQuery").value = drivesQuery(siteQueryFromFolder() || "sites/yourtenant.sharepoint.com:/sites/YourSite"); };
+
+// ---- profile check ----
+const ICON = { pass: "\u2713", fail: "\u2717", warn: "!", skip: "\u2013" };
+function checkText(title, r) {
+  return `${r.ok ? "\u2713 PASS" : "\u2717 FAIL"}  ${title}\n` + r.checks.map((c) => `   ${ICON[c.status] || "?"} ${c.name}: ${c.detail}`).join("\n");
+}
+async function runCheck(p, useSecret) {
+  const r = await post("/api/check", { tenant: p.tenant, clientId: p.clientId, clientSecret: useSecret ? $("clientSecret").value.trim() : "", orgUrl: p.orgUrl, folderUrl: p.folderUrl, flow: p.flow || "client_credentials" });
+  return r.ok ? r.body : { ok: false, checks: [{ name: "Check", status: "fail", detail: r.body.error }] };
+}
+$("checkBtn").onclick = async () => {
+  $("checkBtn").disabled = true; show($("checkStatus"), true, "Checking…");
+  try {
+    const p = { tenant: $("tenant").value.trim(), clientId: $("clientId").value.trim(), orgUrl: $("orgUrl").value.trim(), folderUrl: $("folderUrl").value.trim(), flow: currentFlow };
+    const r = await runCheck(p, true);
+    show($("checkStatus"), r.ok, checkText($("profile").options[$("profile").selectedIndex]?.text || "current fields", r));
+  } catch (e) { show($("checkStatus"), false, e.message); } finally { $("checkBtn").disabled = false; }
+};
+$("checkAllBtn").onclick = async () => {
+  $("checkAllBtn").disabled = true; show($("checkStatus"), true, "Checking all profiles…");
+  try {
+    let all = true, out = [];
+    for (let i = 0; i < profiles.length; i++) {
+      const r = await runCheck(profiles[i], i === +$("profile").value); // the secret field only belongs to the selected profile
+      all = all && r.ok; out.push(checkText(profiles[i].name || "Profile " + (i + 1), r));
+    }
+    show($("checkStatus"), all, out.join("\n\n"));
+  } catch (e) { show($("checkStatus"), false, e.message); } finally { $("checkAllBtn").disabled = false; }
+};
+
+// ---- open the app's "Certificates & secrets" page in Entra ----
+function entraSecretsUrl(tenant, clientId) {
+  const guid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const t = String(tenant || "").trim(), c = String(clientId || "").trim();
+  const base = "https://entra.microsoft.com/" + (/^[a-z0-9.-]+$/i.test(t) && t ? encodeURIComponent(t) + "/" : "");
+  if (guid.test(c)) return base + "#view/Microsoft_AAD_RegisteredApps/ApplicationMenuBlade/~/Credentials/appId/" + c + "/isMSAApp~/false";
+  return base + "#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade/quickStartType~/null/sourceType/Microsoft_AAD_IAM"; // no valid client ID yet: app list
+}
+$("secretLinkBtn").onclick = () => {
+  const c = $("clientId").value.trim();
+  window.open(entraSecretsUrl($("tenant").value, c), "_blank");
+  if (!c) show($("checkStatus"), true, "Client ID is empty, so the app list opened. Pick your app there, or fill in the Application (client) ID first.");
+};
+</script>
+</body>
+</html>

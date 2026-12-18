@@ -1,0 +1,22 @@
+{
+  "name": "ind1",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Scan to Boomi custom UI. Frontend and dev servers are independent packages; see frontend/ and server/.",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix frontend install",
+    "app": "npm --prefix sync-tool run launch",
+    "vault": "npm --prefix sync-tool run vault --",
+    "dev": "npm --prefix server run dev & npm --prefix frontend run dev",
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "start": "npm --prefix server start",
+    "mock": "npm --prefix server run mock",
+    "build": "npm --prefix frontend run build",
+    "build:boomi": "npm --prefix frontend run build:boomi",
+    "test": "npm --prefix frontend test",
+    "typecheck": "npm --prefix frontend run typecheck",
+    "dev:env": "ENV_FILE=${ENV_FILE:?set ENV_FILE, e.g. ENV_FILE=.env.acme} npm --prefix server run dev & npm --prefix frontend run dev -- --mode ${ENV_FILE#.env.}",
+    "build:company": "ENV_FILE=${ENV_FILE:?set ENV_FILE, e.g. ENV_FILE=.env.acme} npm --prefix frontend run build:boomi"
+  }
+}

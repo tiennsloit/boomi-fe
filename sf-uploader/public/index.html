@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Salesforce File Uploader</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 15px system-ui, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #1b1b1b; }
+  h1 { font-size: 20px; }
+  fieldset { border: 1px solid #ccc; border-radius: 8px; margin: 16px 0; padding: 12px 16px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: block; margin: 10px 0 4px; font-size: 13px; color: #444; }
+  input[type=text], input[type=password] { width: 100%; padding: 8px; box-sizing: border-box; border: 1px solid #bbb; border-radius: 6px; }
+  button { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: 6px; background: #0b6bcb; color: #fff; cursor: pointer; }
+  button:disabled { background: #9ab; cursor: default; }
+  pre { background: #f5f5f5; padding: 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-all; }
+  .ok { color: #1a7f37; } .err { color: #c62828; }
+  details { margin: 8px 0; } summary { cursor: pointer; } code { background: #f0f0f0; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>Salesforce File Uploader</h1>
+
+<fieldset>
+  <legend>1. Get access token</legend>
+  <label>Org domain (My Domain or Lightning URL)</label>
+  <input type="text" id="domain" value="orgfarm-57f5ae4bc8-dev-ed.develop.my.salesforce.com">
+  <label>Client key (Consumer Key)</label>
+  <input type="text" id="clientId" autocomplete="off">
+  <label>Client secret (Consumer Secret)</label>
+  <input type="password" id="clientSecret" autocomplete="off">
+  <button id="deviceBtn">Device flow login (api + refresh_token)</button>
+  <button id="loginBtn" style="background:#586">Login with Salesforce (api + refresh_token)</button>
+  <button id="tokenBtn" style="background:#777">Client credentials</button>
+  <button id="refreshBtn" style="background:#777">Use refresh token</button>
+  <div id="tokenStatus"></div>
+  <label>Refresh token</label>
+  <input type="text" id="refreshToken" placeholder="filled after Login; paste one to refresh">
+  <label>Access token</label>
+  <input type="text" id="token" placeholder="or paste an existing token here">
+</fieldset>
+
+<fieldset>
+  <legend>Setup guide: which flow, and how to set it up in Salesforce</legend>
+  <details open>
+    <summary><b>One-time setup (all flows)</b></summary>
+    <ol>
+      <li>Salesforce <b>Setup</b> → search <b>External Client App Manager</b> → open your app (e.g. <code>boomi-integration1</code>) → <b>Settings</b> → <b>OAuth Settings</b>.</li>
+      <li>Under <b>Selected OAuth Scopes</b> add <b>Manage user data via APIs (api)</b> and <b>Perform requests at any time (refresh_token, offline_access)</b>.</li>
+      <li>Copy <b>Consumer Key</b> and <b>Consumer Secret</b> (OAuth Settings → "Consumer Key and Secret") into the fields above.</li>
+      <li>Under the app's <b>Policies</b> tab → OAuth Policies, set <b>Permitted Users</b> (e.g. "All users can self-authorize") and make sure the app is <b>Enabled</b>.</li>
+      <li>Save. New settings can take a few minutes to apply.</li>
+    </ol>
+  </details>
+  <details>
+    <summary><b>A. Device flow</b> — recommended: no callback URL, gives a refresh token</summary>
+    <p><b>Salesforce:</b> in OAuth Settings → Flow Enablement tick <b>Enable Device Flow</b>. The Callback URL field is required by Salesforce but unused here (any value, e.g. <code>https://localhost</code>).</p>
+    <p><b>In this tool:</b> fill Org domain + Client key (secret not needed) → <b>Device flow login</b> → enter the code shown on the page that opens → approve. Access + refresh tokens appear.</p>
+    <p><b>Common errors:</b> <code>device flow not enabled</code> / <code>invalid_client_id</code> → flow not ticked, wrong key, or settings still propagating.</p>
+  </details>
+  <details>
+    <summary><b>B. Authorization Code + PKCE</b> — browser login, gives a refresh token</summary>
+    <p><b>Salesforce:</b> tick <b>Enable Authorization Code and Credentials Flow</b>. Add this to <b>Callback URL</b> (one per line):<br><code>http://localhost:3737/callback</code> (use the port this tool runs on). Keep <b>Require PKCE</b> ticked (the tool sends it). If <b>Require secret for Web Server Flow</b> is ticked, also fill in the Client secret.</p>
+    <p><b>In this tool:</b> <b>Login with Salesforce</b> → log in in the popup → allow access. Tokens appear automatically.</p>
+    <p><b>Common errors:</b> <code>redirect_uri_mismatch</code> → callback URL not added exactly; <code>invalid_client</code> → secret missing/wrong.</p>
+  </details>
+  <details>
+    <summary><b>C. Client credentials</b> — server-to-server, no user login, NO refresh token</summary>
+    <p><b>Salesforce:</b> tick <b>Enable Client Credentials Flow</b>. Then Policies tab → OAuth Policies → <b>Enable Client Credentials Flow</b> and choose a <b>Run As (Username)</b> user. Without it you get <code>no client credentials user enabled</code>.</p>
+    <p><b>In this tool:</b> fill Client key + Client secret → <b>Client credentials</b>. The access token is for the Run As user; when it expires, request a new one (there is no refresh token).</p>
+  </details>
+  <details>
+    <summary><b>D. Refresh token</b> — renew the access token without logging in again</summary>
+    <p>Only available after flow A or B. Click <b>Use refresh token</b>. If <b>Require secret for Refresh Token Flow</b> is ticked in Salesforce, fill in the Client secret first. If <b>Refresh Token Rotation</b> is on, each refresh returns a new refresh token; the tool replaces the old one, so always use the latest.</p>
+  </details>
+  <details>
+    <summary><b>Upload (ContentVersion)</b></summary>
+    <p>Needs the <code>api</code> scope. Choose a file, optionally set a Title and a record Id to attach to, then <b>Upload</b>. The result shows the new ContentVersion <code>id</code>.</p>
+  </details>
+</fieldset>
+
+<fieldset>
+  <legend>2. Upload file (ContentVersion)</legend>
+  <input type="file" id="file">
+  <label>Title (optional)</label>
+  <input type="text" id="title">
+  <label>Attach to record Id (optional, e.g. an Account Id)</label>
+  <input type="text" id="linked">
+  <button id="uploadBtn">Upload</button>
+  <div id="uploadStatus"></div>
+</fieldset>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let instanceUrl = "";
+
+function show(el, ok, msg) { el.innerHTML = `<pre class="${ok ? "ok" : "err"}"></pre>`; el.firstChild.textContent = msg; }
+
+const creds = () => ({ domain: $("domain").value, clientId: $("clientId").value.trim(), clientSecret: $("clientSecret").value.trim() });
+
+function applyToken(d) {
+  $("token").value = d.access_token;
+  if (d.refresh_token) $("refreshToken").value = d.refresh_token;
+  instanceUrl = d.instance_url;
+  show($("tokenStatus"), true, `Token obtained for ${d.instance_url}\nscope: ${d.scope || "(n/a)"}\nrefresh_token: ${d.refresh_token ? "yes" : "no"}`);
+}
+
+async function tokenCall(body, btn) {
+  btn.disabled = true;
+  try {
+    const r = await fetch("/api/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json();
+    if (!r.ok) return show($("tokenStatus"), false, d.error + (d.detail ? "\n" + JSON.stringify(d.detail) : ""));
+    applyToken(d);
+  } catch (e) { show($("tokenStatus"), false, e.message); }
+  finally { btn.disabled = false; }
+}
+
+$("tokenBtn").onclick = () => tokenCall(creds(), $("tokenBtn"));
+$("refreshBtn").onclick = () => tokenCall({ ...creds(), grant: "refresh_token", refreshToken: $("refreshToken").value.trim() }, $("refreshBtn"));
+
+$("deviceBtn").onclick = async () => {
+  $("deviceBtn").disabled = true;
+  const post = async (url, body) => (await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+  try {
+    const c = creds();
+    const s = await post("/api/device/start", c);
+    if (s.error) return show($("tokenStatus"), false, s.error + (s.detail ? "\n" + JSON.stringify(s.detail) : ""));
+    window.open(s.verification_uri, "_blank", "width=520,height=720");
+    show($("tokenStatus"), true, `Open ${s.verification_uri}\nEnter code: ${s.user_code}\nthen approve. Waiting…`);
+    let wait = s.interval;
+    for (let i = 0; i < 120; i++) {
+      await new Promise((ok) => setTimeout(ok, wait * 1000));
+      const p = await post("/api/device/poll", { domain: c.domain, clientId: c.clientId, deviceCode: s.device_code });
+      if (p.status === "pending") { if (p.slow) wait += 5; continue; }
+      if (p.status === "done") return applyToken(p);
+      return show($("tokenStatus"), false, p.error || "Device flow failed");
+    }
+    show($("tokenStatus"), false, "Timed out waiting for approval");
+  } catch (e) { show($("tokenStatus"), false, e.message); }
+  finally { $("deviceBtn").disabled = false; }
+};
+
+$("loginBtn").onclick = async () => {
+  $("loginBtn").disabled = true;
+  try {
+    const r = await fetch("/api/oauth/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(creds()) });
+    const s = await r.json();
+    if (!r.ok) return show($("tokenStatus"), false, s.error);
+    window.open(s.url, "_blank", "width=520,height=720");
+    show($("tokenStatus"), true, "Waiting for login in the popup…\nCallback URL registered in the app must be: " + s.redirect_uri);
+    for (let i = 0; i < 150; i++) { // ~5 minutes
+      await new Promise((ok) => setTimeout(ok, 2000));
+      const p = await (await fetch("/api/oauth/result?state=" + s.state)).json();
+      if (p.status === "pending") continue;
+      if (p.status === "done" && p.access_token) return applyToken(p);
+      return show($("tokenStatus"), false, p.error || "Login failed");
+    }
+    show($("tokenStatus"), false, "Timed out waiting for login");
+  } catch (e) { show($("tokenStatus"), false, e.message); }
+  finally { $("loginBtn").disabled = false; }
+};
+
+$("uploadBtn").onclick = async () => {
+  const f = $("file").files[0];
+  if (!f) return show($("uploadStatus"), false, "Choose a file first");
+  if (!$("token").value.trim()) return show($("uploadStatus"), false, "Get or paste an access token first");
+  $("uploadBtn").disabled = true;
+  show($("uploadStatus"), true, "Uploading " + f.name + " …");
+  try {
+    const r = await fetch("/api/upload", {
+      method: "POST",
+      headers: {
+        "x-access-token": $("token").value.trim(),
+        "x-instance-url": instanceUrl || $("domain").value,
+        "x-file-name": encodeURIComponent(f.name),
+        "x-title": encodeURIComponent($("title").value || f.name),
+        "x-linked-entity-id": encodeURIComponent($("linked").value.trim()),
+      },
+      body: f,
+    });
+    const d = await r.json();
+    show($("uploadStatus"), r.ok, JSON.stringify(d, null, 2));
+  } catch (e) { show($("uploadStatus"), false, e.message); }
+  finally { $("uploadBtn").disabled = false; }
+};
+</script>
+</body>
+</html>

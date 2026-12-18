@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+  body { font: 15px system-ui, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; }
+  h1 { font-size: 18px; margin: 0 0 20px; }
+  button { padding: 12px 24px; font-size: 15px; border: 0; border-radius: 8px; background: #0b6bcb; color: #fff; cursor: pointer; }
+  button:hover { background: #0a5bb0; }
+</style>
+</head>
+<body>
+  <h1>Salesforce Tools</h1>
+  <button id="open">OAuth2 Test Tool</button>
+  <script>document.getElementById("open").onclick = () => window.launcher.openOAuthTool();</script>
+</body>
+</html>

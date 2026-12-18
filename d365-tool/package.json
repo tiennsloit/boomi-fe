@@ -1,0 +1,51 @@
+{
+  "name": "d365-tool",
+  "version": "1.0.8",
+  "description": "Dynamics 365 + SharePoint auth and upload test tool",
+  "main": "main.js",
+  "author": "Tien Nguyen Song",
+  "scripts": {
+    "start": "electron .",
+    "server": "node server.js",
+    "test": "node --test test/",
+    "dist": "electron-builder --mac dmg --arm64"
+  },
+  "build": {
+    "appId": "com.local.d365-tool",
+    "productName": "Dynamics 365 SharePoint Tool",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "launcher.html",
+      "server.js",
+      "public/**/*",
+      "package.json",
+      "defaults.example.json",
+      "defaults.builtin.json"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "dmg": {
+      "title": "${productName} ${version}"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.3.1",
+    "electron-builder": "^26.18.0"
+  }
+}

@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Boomi Launcher</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; color: #1f2d3a; background: #f3f5f7; }
+    header { background: #2c3e50; color: #fff; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    header h1 { margin: 0; font-size: 17px; }
+    header p { margin: 2px 0 0; font-size: 12px; opacity: .8; word-break: break-all; }
+    main { padding: 16px 20px 40px; max-width: 820px; }
+    h2 { margin: 16px 0 8px; font-size: 13px; color: #5b6b7a; }
+    article { background: #fff; border: 1px solid #dde3e9; border-radius: 6px; padding: 12px 16px; margin-bottom: 10px; }
+    article.last { border-color: #1f4e8c; }
+    .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    h3 { margin: 0; font-size: 15px; }
+    dl { display: grid; grid-template-columns: 120px 1fr; gap: 1px 10px; margin: 8px 0; font-size: 12px; }
+    dt { color: #5b6b7a; }
+    dd { margin: 0; word-break: break-all; font-family: ui-monospace, Menlo, Consolas, monospace; }
+    table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+    td { padding: 3px 8px 3px 0; border-bottom: 1px solid #eef1f4; font-size: 12px; vertical-align: top; }
+    td:first-child { font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+    #vault-result { margin-top: 8px; }
+    .tokens { margin-top: 10px; padding: 8px 10px; border: 1px dashed #c5ced6; border-radius: 4px; }
+    .tokens input { padding: 4px 8px; border: 1px solid #c5ced6; border-radius: 4px; font: inherit; min-width: 220px; }
+    .tokens code { font: 13px ui-monospace, Menlo, Consolas, monospace; user-select: all; word-break: break-all; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button { padding: 6px 12px; border-radius: 4px; border: 1px solid #1f4e8c; background: #1f4e8c; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #fff; color: #1f4e8c; }
+    header button { background: transparent; border-color: rgba(255,255,255,.6); white-space: nowrap; }
+    button:disabled { opacity: .5; cursor: default; }
+    label { font-size: 12px; color: #5b6b7a; display: inline-flex; gap: 4px; align-items: center; }
+    select { padding: 5px 6px; border: 1px solid #c5ced6; border-radius: 4px; font: inherit; background: #fff; }
+    .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .running { background: #e6f4ea; color: #1e7e34; }
+    .starting { background: #e8f0fb; color: #1f4e8c; }
+    .error { background: #fdecea; color: #a3261b; }
+    .stopped { background: #eef1f4; color: #5b6b7a; }
+    .note { margin: 8px 0 0; padding: 8px 10px; border-radius: 4px; font-size: 12px; word-break: break-word; }
+    .note.bad { background: #fdecea; color: #a3261b; }
+    .note.todo { background: #fdf0e3; color: #a04400; }
+    .hint { color: #5b6b7a; font-size: 12px; }
+    .account { border-color: #1f4e8c; }
+    .account h3 { margin-bottom: 4px; }
+    .account fieldset { border: 0; border-top: 1px solid #eef1f4; margin: 10px 0 0; padding: 8px 0 0; }
+    .account legend { font-size: 12px; font-weight: 600; color: #5b6b7a; padding: 0; }
+    .field { display: grid; grid-template-columns: 190px 1fr; gap: 2px 10px; align-items: center; margin: 6px 0; }
+    .field > span { font-size: 12px; color: #1f2d3a; }
+    .field > span b { color: #a3261b; font-weight: 600; }
+    .field input { padding: 5px 8px; border: 1px solid #c5ced6; border-radius: 4px; font: 13px ui-monospace, Menlo, Consolas, monospace; min-width: 0; }
+    .field .with-button { display: flex; gap: 6px; }
+    .field .with-button input { flex: 1; }
+    .field small { grid-column: 2; color: #5b6b7a; font-size: 11px; }
+    .note.good { background: #e6f4ea; color: #1e7e34; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Boomi Launcher</h1>
+      <p id="root"></p>
+    </div>
+    <div class="actions">
+      <button id="sync">Customer Sync…</button>
+      <button id="project">Project folder…</button>
+    </div>
+  </header>
+  <main>
+    <div id="message" class="note bad" hidden></div>
+    <h2>Settings vault (use these settings on another computer)</h2>
+    <article>
+      <div class="actions">
+        <button id="vault-load">Load from vault</button>
+        <button id="vault-save">Save to vault</button>
+        <button id="vault-status" class="secondary">Compare</button>
+      </div>
+      <div id="vault-result" class="hint">Settings files and customer folders (their code and .env) are encrypted before they go to your private AWS vault (S3). On another computer, Load from vault brings back every customer. This computer needs the AWS CLI signed in (aws configure).</div>
+    </article>
+    <h2>Company settings in this project (generic theme)</h2>
+    <div id="account-slot"></div>
+    <div id="env"></div>
+    <button id="new-account" class="secondary">New Boomi account…</button>
+    <h2>Customer folders</h2>
+    <div id="folder"></div>
+    <button id="add" class="secondary">Add customer folder…</button>
+    <p class="hint">Start runs that customer's UI and messaging API on this computer and opens it. If you edit a settings file, stop and start that customer again. Closing this window stops everything.</p>
+  </main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const skipProxy = new Set();
+  let busy = false;
+  const tokenViews = new Map(); // profile id -> what the "saved tokens" panel shows
+  let redraw = 0;
+  let themes = [];
+
+  const element = (tag, props = {}, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children.filter(Boolean));
+    return node;
+  };
+
+  function showError(error) {
+    $("message").hidden = !error;
+    $("message").className = "note bad";
+    $("message").textContent = error ? String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : "";
+  }
+
+  const act = (work) => async () => {
+    showError(null);
+    try {
+      const pending = work();
+      setTimeout(refresh, 100);
+      await pending;
+    } catch (error) {
+      showError(error);
+    }
+    refresh();
+  };
+
+  const button = (text, work, secondary) => element("button", { textContent: text, className: secondary ? "secondary" : "", onclick: act(work) });
+
+  async function loadTokens(id, accountId) {
+    const view = { accountId, loading: true };
+    const paint = () => { redraw += 1; refresh(); };
+    tokenViews.set(id, view);
+    paint();
+    let next;
+    try {
+      next = await window.launcher.showTokens({ id, accountId, skipProxy: skipProxy.has(id) });
+    } catch (error) {
+      next = { accountId, error: String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "") };
+    }
+    if (tokenViews.get(id) === view) {
+      tokenViews.set(id, next);
+      paint();
+    }
+  }
+
+  function tokenPanel(profile) {
+    const view = tokenViews.get(profile.id);
+    if (!view) return null;
+    const account = element("input", { type: "text", value: view.accountId || "", placeholder: "Customer account id", spellcheck: false });
+    account.oninput = () => (view.accountId = account.value);
+    const hide = element("button", { textContent: "Hide", className: "secondary", onclick: () => { tokenViews.delete(profile.id); redraw += 1; refresh(); } });
+    const again = element("button", { textContent: "Show for this account", className: "secondary", disabled: Boolean(view.loading), onclick: () => loadTokens(profile.id, account.value) });
+    const panel = element("div", { className: "tokens" }, element("div", { className: "actions" }, account, again, hide));
+    if (view.loading) panel.append(element("div", { className: "hint", textContent: "Reading the saved records from the master account…" }));
+    if (view.error) panel.append(element("div", { className: "note bad", textContent: view.error }));
+    if (view.records) {
+      if (!view.records.length) panel.append(element("div", { className: "hint", textContent: `No saved record for ${view.accountId} in ${view.master}.` }));
+      for (const record of view.records) {
+        const list = element("dl");
+        const add = (name, node) => list.append(element("dt", { textContent: name }), element("dd", {}, node));
+        add("Record", `${record.environment}${record.usedAtStart ? " (used when the app starts)" : ""}`);
+        add("Admin email", record.adminEmail || "none");
+        if (record.token) {
+          const copy = element("button", { textContent: "Copy", className: "secondary" });
+          copy.onclick = async () => { await window.launcher.copyText(record.token); copy.textContent = "Copied"; };
+          add("Raw token", element("span", { className: "actions" }, element("code", { textContent: record.token }), copy));
+          add("Saved as", record.encrypted ? "encrypted" : "plain text");
+        }
+        panel.append(list);
+        if (record.problem) panel.append(element("div", { className: "note todo", textContent: record.problem }));
+      }
+      if (view.records.some((r) => r.token)) panel.append(element("div", { className: "hint", textContent: "These are live passwords to the customer's Boomi account. Press Hide when you are done, and don't screen-share or record them." }));
+    }
+    return panel;
+  }
+
+  function card(profile, lastId) {
+    const { run } = profile;
+    const live = run.state === "running" || run.state === "starting";
+    const label = { running: "Running", starting: "Starting", error: "Failed", stopped: "Stopped" }[run.state];
+
+    const facts = element("dl");
+    const add = (name, value) => value && facts.append(element("dt", { textContent: name }), element("dd", { textContent: value }));
+    add(profile.kind === "env" ? "Settings file" : "Folder", profile.location);
+    add("Master account", profile.account);
+    add("Master user", profile.masterUser);
+    add("Signs in as", profile.user);
+    if (profile.theme === "own") add("Theme", "its own (index.css in the folder)");
+    add("Address", run.url);
+    if (run.url && profile.uiPort && run.uiPort !== profile.uiPort) {
+      add("Note", `port ${profile.uiPort} was busy, using ${run.uiPort}`);
+    }
+
+    const actions = element("div", { className: "actions" });
+    if (!live) {
+      actions.append(button("Start", () => window.launcher.start({ id: profile.id, skipProxy: skipProxy.has(profile.id) })));
+    } else {
+      if (run.state === "running") {
+        actions.append(button("Open", () => window.launcher.open({ id: profile.id })));
+        actions.append(button("Open in browser", () => window.launcher.open({ id: profile.id, browser: true }), true));
+      }
+      actions.append(button("Stop", () => window.launcher.stop(profile.id), true));
+    }
+    actions.append(element("button", { textContent: "Token & settings…", className: "secondary", title: "Change the master API token, account, users, ports and proxy", onclick: () => openAccount(profile) }));
+    actions.append(button("Edit as text", () => window.launcher.editSettings(profile.id), true));
+    if (!tokenViews.has(profile.id)) {
+      actions.append(element("button", { textContent: "Show saved tokens", className: "secondary", onclick: () => loadTokens(profile.id, profile.customerAccount) }));
+    }
+    if (profile.kind === "folder") {
+      actions.append(button("Remove from list", () => window.launcher.removeFolder(profile.id), true));
+    }
+    if (profile.kind === "env") {
+      const pick = element("select", { disabled: run.state === "starting", title: "Look of this customer's UI. A running customer restarts to show it." });
+      const known = themes.some((theme) => theme.id === profile.theme);
+      for (const theme of themes) {
+        pick.append(element("option", { value: theme.id, textContent: theme.label, selected: theme.id === profile.theme }));
+      }
+      if (!known) {
+        // Chosen on another computer; its file comes with Load from vault.
+        pick.append(element("option", { value: profile.theme, textContent: `${profile.theme} (not on this computer)`, selected: true, disabled: true }));
+      }
+      pick.onchange = act(() => window.launcher.setTheme({ id: profile.id, theme: pick.value }));
+      actions.append(element("label", {}, "Theme", pick));
+    }
+    if (profile.proxy && !live) {
+      const box = element("input", { type: "checkbox", checked: skipProxy.has(profile.id) });
+      box.onchange = () => (box.checked ? skipProxy.add(profile.id) : skipProxy.delete(profile.id));
+      actions.append(element("label", {}, box, "Skip the corporate proxy (off the company network)"));
+    }
+
+    return element(
+      "article",
+      { className: profile.id === lastId ? "last" : "" },
+      element("div", { className: "top" }, element("h3", { textContent: profile.name }), element("span", { className: `pill ${run.state}`, textContent: label })),
+      facts,
+      actions,
+      tokenPanel(profile),
+      run.phase && element("div", { className: "hint", textContent: run.phase }),
+      run.error && element("div", { className: "note bad", textContent: run.error }),
+      profile.problems.length && element("div", { className: "note todo", textContent: profile.problems.join("; ") })
+    );
+  }
+
+  let shown = "";
+  async function refresh() {
+    if (busy) return;
+    busy = true;
+    try {
+      const data = await window.launcher.list();
+      themes = data.themes || [];
+      const next = JSON.stringify(data) + redraw;
+      if (next !== shown) {
+        shown = next;
+        $("root").textContent = data.projectRoot || "No project folder chosen yet.";
+        for (const kind of ["env", "folder"]) {
+          const cards = data.profiles.filter((p) => p.kind === kind).map((p) => card(p, data.lastId));
+          const empty = kind === "env" ? "No settings files yet: use New Boomi account." : "None added yet.";
+          $(kind).replaceChildren(...(cards.length ? cards : [element("p", { className: "hint", textContent: empty })]));
+        }
+      }
+    } catch (error) {
+      showError(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  const vaultButtons = ["vault-load", "vault-save", "vault-status"];
+  function showVault(data) {
+    const parts = [];
+    const line = (text) => text && parts.push(element("div", { textContent: text }));
+    const files = (title, names) => names && names.length && line(`${title}: ${names.join(", ")}`);
+    if (data.saved) data.saved.length ? files("Saved to the vault", data.saved) : line("Nothing new to save.");
+    if (data.written) {
+      data.written.length ? files("Loaded", data.written) : line("Nothing new to load.");
+      files("Yours were kept; the vault copy is next to them as .from-vault", data.kept);
+      files("Customer folders added to the list", (data.added || []).map((folder) => folder.split(/[\\/]/).pop()));
+      files("Skipped (no folder chosen for customer folders)", data.skipped);
+      if (data.written.length) line("Stop and start a running customer to use the loaded settings.");
+    }
+    line(data.savedAt ? `Vault last saved ${new Date(data.savedAt).toLocaleString()} by ${data.savedBy}` : "The vault has nothing for this project yet.");
+    const rows = data.rows.map((row) => element("tr", {}, element("td", { textContent: row.rel }), element("td", { textContent: row.state })));
+    parts.push(element("table", {}, element("tbody", {}, ...rows)));
+    $("vault-result").replaceChildren(...parts);
+  }
+
+  async function vaultAction(call) {
+    showError(null);
+    vaultButtons.forEach((id) => ($(id).disabled = true));
+    const before = [...$("vault-result").childNodes];
+    $("vault-result").textContent = "Talking to the vault…";
+    try {
+      const data = await call();
+      data ? showVault(data) : $("vault-result").replaceChildren(...before);
+    } catch (error) {
+      $("vault-result").replaceChildren(...before);
+      showError(error);
+    }
+    vaultButtons.forEach((id) => ($(id).disabled = false));
+    refresh();
+  }
+
+  $("vault-load").onclick = () => vaultAction(() => window.launcher.vaultLoad());
+  $("vault-save").onclick = () => vaultAction(() => window.launcher.vaultSave());
+  $("vault-status").onclick = () => vaultAction(() => window.launcher.vaultStatus());
+
+
+  // ---- Token & settings form --------------------------------------------
+  // Changes a customer's settings file, or writes a new one at the project
+  // root (those run this project's own UI, i.e. the generic theme). Saved secrets are never sent to this window:
+  // a secret box left blank keeps the saved value.
+  let accountOpen = null; // { id } while the form is shown
+
+  const plain = (error) => String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+
+  function randomKey() {
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function openAccount(profile) {
+    const id = profile ? profile.id : "";
+    showError(null);
+    let form;
+    try {
+      form = await window.launcher.accountForm(id);
+    } catch (error) {
+      showError(error);
+      return;
+    }
+    accountOpen = { id };
+    const inputs = {};
+    const result = element("div", { className: "note", hidden: true });
+    const say = (text, kind) => { result.hidden = !text; result.className = `note ${kind || ""}`; result.textContent = text || ""; };
+
+    const name = element("input", { type: "text", placeholder: "Default (.env) or a short name, e.g. acme", spellcheck: false });
+    const parts = [];
+    if (!profile) {
+      parts.push(element("label", { className: "field" }, element("span", { textContent: "Profile name" }), name,
+        element("small", { textContent: "Blank writes .env (the Default profile, used by npm run dev). A name writes .env.<name>." })));
+    }
+    for (const group of form.groups) {
+      const set = element("fieldset", {}, element("legend", { textContent: group.title }));
+      for (const field of group.fields) {
+        const isSet = form.secretsSet.includes(field.key);
+        const input = element("input", {
+          type: field.secret ? "password" : field.type === "port" ? "number" : "text",
+          value: field.secret ? "" : form.values[field.key] || "",
+          placeholder: field.secret && isSet ? "saved: type a new one to replace it, blank keeps it" : field.placeholder || field.default || "",
+          spellcheck: false,
+          autocomplete: "off"
+        });
+        input.name = field.key;
+        inputs[field.key] = input;
+        let control = input;
+        if (field.secret || field.generate) {
+          const extras = [];
+          if (field.secret) {
+            const eye = element("button", { type: "button", textContent: "Show", className: "secondary" });
+            eye.onclick = () => { input.type = input.type === "password" ? "text" : "password"; eye.textContent = input.type === "password" ? "Show" : "Hide"; };
+            extras.push(eye);
+          }
+          if (field.generate) {
+            extras.push(element("button", { type: "button", textContent: "Generate", className: "secondary", onclick: () => { input.value = randomKey(); input.type = "text"; } }));
+          }
+          control = element("span", { className: "with-button" }, input, ...extras);
+        }
+        const required = field.required && !(field.secret && isSet);
+        set.append(element("label", { className: "field" },
+          element("span", {}, field.label, required ? element("b", { textContent: " *" }) : null),
+          control,
+          field.help ? element("small", { textContent: field.help }) : null));
+      }
+      parts.push(set);
+    }
+
+    const collect = () => Object.fromEntries(Object.entries(inputs).map(([key, input]) => [key, input.value]));
+    const buttons = [];
+    const lock = (on) => buttons.forEach((b) => (b.disabled = on));
+    const skip = element("input", { type: "checkbox" });
+    const check = element("button", { type: "button", textContent: "Check account", className: "secondary" });
+    const save = element("button", { type: "button", textContent: "Save", className: "secondary" });
+    const go = element("button", { type: "button", textContent: "Save and start" });
+    const cancel = element("button", { type: "button", textContent: "Cancel", className: "secondary", onclick: closeAccount });
+    buttons.push(check, save, go, cancel);
+
+    check.onclick = async () => {
+      lock(true);
+      say("Signing in to the master account…");
+      try {
+        const answer = await window.launcher.accountCheck({ id: accountOpen.id, values: collect(), skipProxy: skip.checked });
+        say(answer.message, answer.ok ? "good" : "bad");
+      } catch (error) {
+        say(plain(error), "bad");
+      }
+      lock(false);
+    };
+
+    const store = (start) => async () => {
+      lock(true);
+      say(start ? "Saving, then starting it (first start can take a minute)…" : "Saving…");
+      try {
+        const answer = await window.launcher.accountSave({ id: accountOpen.id, name: name.value, values: collect(), start });
+        closeAccount();
+        const kept = answer.backup ? ` The old settings were kept as ${answer.backup}.` : "";
+        const run = answer.run;
+        const next = answer.tokenChanged
+          ? " New token saved. Next: press Save to vault so your other computers get it. A UI already built for Boomi still holds the old token until you build and deliver it again, so do that before you revoke the old one."
+          : "";
+        if (run && run.state === "error") {
+          showError(`Saved ${answer.file}.${kept}${next} Starting failed: ${run.error}`);
+        } else {
+          $("message").className = "note good";
+          $("message").hidden = false;
+          $("message").textContent = `Saved ${answer.file}.${kept}${run && run.url ? ` Running at ${run.url}.` : ""}${next}`;
+          if (!next) setTimeout(() => { $("message").className = "note bad"; showError(null); }, 15000);
+          $("message").scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      } catch (error) {
+        say(plain(error), "bad");
+        lock(false);
+      }
+      refresh();
+    };
+    save.onclick = store(false);
+    go.onclick = store(true);
+
+    const panel = element("article", { className: "account" },
+      element("div", { className: "top" }, element("h3", { textContent: profile ? `Token & settings: ${profile.name}` : "New Boomi account" }),
+        profile ? null : element("span", { className: "pill stopped", textContent: "generic theme" })),
+      element("div", { className: "hint", textContent: profile ? "To replace the master token: paste the new one in Platform API token, press Check account, then Save. Revoke the old token in Boomi last." : "Fields marked * are needed to start. Check account signs in to Boomi with what you typed, before anything is saved." }),
+      ...parts,
+      element("div", { className: "actions", style: "margin-top:12px" }, check, save, go, cancel,
+        element("label", {}, skip, "Skip the proxy for the check")),
+      result);
+    $("account-slot").replaceChildren(panel);
+    $("new-account").hidden = true;
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function closeAccount() {
+    accountOpen = null;
+    $("account-slot").replaceChildren();
+    $("new-account").hidden = false;
+  }
+
+  $("new-account").onclick = () => openAccount(null);
+
+  $("add").onclick = act(() => window.launcher.addFolder());
+  $("project").onclick = act(() => window.launcher.pickProject());
+  $("sync").onclick = act(() => window.launcher.openSync());
+  setInterval(refresh, 1000);
+  refresh();
+</script>
+</body>
+</html>

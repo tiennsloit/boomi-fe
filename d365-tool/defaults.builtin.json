@@ -1,0 +1,41 @@
+{
+  "note": "Built-in example profiles (identifiers only, no secrets; placeholders). Put your tenant's values in defaults.local.json or ~/.d365-tool/defaults.json, or edit any field in the app.",
+  "profiles": [
+    {
+      "name": "Example: client-credentials app, client credentials (upload to SharePoint via Graph)",
+      "resource": "graph",
+      "tenant": "00000000-0000-0000-0000-000000000001",
+      "clientId": "00000000-0000-0000-0000-000000000004",
+      "clientSecret": "",
+      "orgUrl": "https://contoso.crm5.dynamics.com",
+      "regardingId": "00000000-0000-0000-0000-000000000003",
+      "folderUrl": "https://contoso.sharepoint.com/Shared Documents/Dynamics Test",
+      "graphQuery": "sites/contoso.sharepoint.com/drives?$select=id,name,webUrl",
+      "flow": "client_credentials"
+    },
+    {
+      "name": "Example: client-credentials app, client credentials (Dataverse, needs Application User)",
+      "resource": "dataverse",
+      "tenant": "00000000-0000-0000-0000-000000000001",
+      "clientId": "00000000-0000-0000-0000-000000000005",
+      "clientSecret": "",
+      "orgUrl": "https://contoso.crm5.dynamics.com",
+      "regardingId": "00000000-0000-0000-0000-000000000003",
+      "folderUrl": "https://contoso.sharepoint.com/Shared Documents/Dynamics Test",
+      "graphQuery": "sites/contoso.sharepoint.com",
+      "flow": "client_credentials"
+    },
+    {
+      "name": "Example: delegated app, device code / browser login (delegated)",
+      "resource": "dataverse",
+      "tenant": "00000000-0000-0000-0000-000000000001",
+      "clientId": "00000000-0000-0000-0000-000000000006",
+      "clientSecret": "",
+      "orgUrl": "https://contoso.crm5.dynamics.com",
+      "regardingId": "00000000-0000-0000-0000-000000000003",
+      "folderUrl": "https://contoso.sharepoint.com/Shared Documents/Dynamics Test",
+      "graphQuery": "sites/contoso.sharepoint.com/drives?$select=id,name,webUrl",
+      "flow": "device"
+    }
+  ]
+}

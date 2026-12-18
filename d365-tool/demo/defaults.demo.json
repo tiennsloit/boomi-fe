@@ -1,0 +1,14 @@
+{
+  "banner": "SIMULATION: fake data and a local stand-in for Microsoft. No real tenant is contacted.",
+  "profiles": [
+    {
+      "name": "SIMULATION: Contoso (fake tenant)",
+      "tenant": "00000000-0000-0000-0000-00000000c0de",
+      "clientId": "00000000-0000-0000-0000-0000000000a1",
+      "clientSecret": "demo-secret",
+      "orgUrl": "http://127.0.0.1:3841",
+      "regardingId": "11111111-aaaa-bbbb-cccc-222222222222",
+      "folderUrl": ""
+    }
+  ]
+}

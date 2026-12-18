@@ -1,0 +1,189 @@
+/* Approximates the  panel styling the markup expects (r-*, top-tab,
+   action-btn, form-row) so the UI is legible when run outside the device.
+
+   Only that chrome lives here. Styles for the app's own components — the
+   create-connection panel and its provider picker, the copy panels, the
+   connection list, the test-upload rows — are in index.ts (CUSTOM_UI_STYLES),
+   because the Boomi platform loads index.ts but not this file. */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 14px;
+  color: #2c3e50;
+  background: #e9edf1;
+}
+
+.r-view {
+  max-width: 900px;
+  min-height: 100vh;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.08);
+}
+
+.r-titlebar {
+  padding: 14px 16px;
+  background: #2c3e50;
+}
+
+.r-titlebar__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: #fff;
+}
+
+.r-grid {
+  display: block;
+}
+
+.r-grid__item {
+  width: 100%;
+}
+
+.r-ptm {
+  padding-top: 12px;
+}
+
+.r-plm {
+  padding-left: 16px;
+}
+
+.r-prm {
+  padding-right: 16px;
+}
+
+/* Tabs */
+
+.top-tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid #d5dbe1;
+}
+
+.top-tab {
+  padding: 9px 16px;
+  font-weight: 600;
+  color: #5b6b7b;
+  text-decoration: none;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+}
+
+.top-tab:hover {
+  color: #2c3e50;
+  background: #f2f5f8;
+}
+
+.top-tab.is-active {
+  color: #1a4f8a;
+  background: #fff;
+  border-color: #d5dbe1;
+  margin-bottom: -1px;
+}
+
+.top-pane {
+  display: none;
+  padding: 16px 0;
+}
+
+.top-pane.is-active {
+  display: block;
+}
+
+/* Forms */
+
+.form-row {
+  margin-bottom: 14px;
+}
+
+.form-row > label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 13px;
+  color: #4a5b6b;
+}
+
+.form-row input[type="text"],
+.form-row input[type="password"],
+.form-row select {
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 13px;
+  color: #2c3e50;
+  background: #fff;
+  border: 1px solid #bbc4cd;
+  border-radius: 3px;
+}
+
+.form-row input[type="text"]:focus,
+.form-row input[type="password"]:focus,
+.form-row select:focus {
+  border-color: #1a4f8a;
+  outline: none;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.action-btn {
+  display: inline-block;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #1a4f8a;
+  text-decoration: none;
+  background: #fff;
+  border: 1px solid #1a4f8a;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.action-btn:hover {
+  background: #f0f5fb;
+}
+
+.action-btn--primary {
+  color: #fff;
+  background: #1a4f8a;
+}
+
+.action-btn--primary:hover {
+  background: #16406f;
+}
+
+.action-btn:disabled,
+.action-btn:disabled:hover {
+  cursor: not-allowed;
+  opacity: 0.4;
+  background: #fff;
+}
+
+.action-btn--primary:disabled,
+.action-btn--primary:disabled:hover {
+  background: #1a4f8a;
+}
+
+.action-btn--danger {
+  color: #c0392b;
+  border-color: #c0392b;
+}
+
+.action-btn--danger:hover {
+  background: #fdf1f0;
+}
+
+.action-btn--small {
+  padding: 5px 10px;
+  font-size: 12px;
+}

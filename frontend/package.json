@@ -1,0 +1,20 @@
+{
+  "name": "ind1-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scan to Boomi custom UI: markup fragment (index.jsx) and its behaviour (index.ts), with a Vite dev harness.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:boomi": "node build-boomi.mjs",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "node test_boomi_logic.js && node test_oauth_encrypted_values.js && node test_device_flow.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "5.7",
+    "vite": "^6.0.7"
+  }
+}

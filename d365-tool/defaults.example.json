@@ -1,0 +1,13 @@
+{
+  "profiles": [
+    {
+      "name": "Example (copy to defaults.local.json or ~/.d365-tool/defaults.json and edit)",
+      "tenant": "00000000-0000-0000-0000-000000000000",
+      "clientId": "00000000-0000-0000-0000-000000000000",
+      "clientSecret": "",
+      "orgUrl": "https://yourorg.crm5.dynamics.com",
+      "regardingId": "00000000-0000-0000-0000-000000000000",
+      "folderUrl": "https://yourtenant.sharepoint.com/sites/YourSite/account/Name_GUID"
+    }
+  ]
+}

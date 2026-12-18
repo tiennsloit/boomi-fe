@@ -1,0 +1,1 @@
+{ "profiles": [ { "name": "Fixture", "tenant": "t", "clientId": "c", "orgUrl": "https://o.crm5.dynamics.com", "regardingId": "r" } ] }

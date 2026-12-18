@@ -1,0 +1,18 @@
+{
+  "name": "ind1-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Local dev messaging API for the Scan to Boomi custom UI, plus a Boomi Platform API mock.",
+  "scripts": {
+    "dev": "node dev.js",
+    "start": "node server.js",
+    "mock": "node boomi-mock-server.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "dotenv": "^18.0.5",
+    "express": "^4.21.2",
+    "undici": "^7.2.0"
+  }
+}

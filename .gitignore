@@ -1,0 +1,23 @@
+node_modules/
+dist/
+build/
+
+# Local Boomi credentials — commit only .env.example
+.env
+!.env.example
+.env.*
+!.env.example
+
+# Themes for the generic UI are a customer's own look: kept in the private
+# settings vault (S3), never in git. See sync-tool/README.md.
+frontend/themes/
+
+# Assistant memory and local tool settings: never in git
+.claude-memory/
+.gu-memory/
+.claude/
+.DS_Store
+
+# One-off check scripts and raw Boomi component dumps: local only
+frontend/_verify_*
+frontend/sf_*.xml

@@ -1,0 +1,13 @@
+node_modules/
+out/
+dist/
+# Local only: words that must not reach a customer, and a customer-specific map.
+guard.local.json
+sync-map.json
+
+# Copies a vault load leaves behind.
+*.from-vault
+*.bak-*
+
+# The icon files live in build/ and must be committed.
+!build/

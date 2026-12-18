@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>Boomi Customer Sync</title>
+  <style>
+    :root { color-scheme: light; }
+    body { font: 14px/1.5 -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; color: #1f2d3a; background: #f3f5f7; }
+    header { background: #2c3e50; color: #fff; padding: 12px 20px; }
+    header h1 { margin: 0; font-size: 17px; }
+    header p { margin: 2px 0 0; font-size: 12px; opacity: .8; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    header button { background: transparent; border-color: rgba(255,255,255,.6); }
+    .steps td:first-child { white-space: nowrap; }
+    .running { color: #1f4e8c; font-weight: 600; }
+    main { padding: 16px 20px 40px; max-width: 940px; }
+    section { background: #fff; border: 1px solid #dde3e9; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; }
+    h2 { margin: 0 0 8px; font-size: 14px; }
+    .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+    .row label { width: 120px; flex-shrink: 0; color: #5b6b7a; }
+    input[type=text] { flex: 1; padding: 6px 8px; border: 1px solid #c5ced6; border-radius: 4px; font: inherit; }
+    button { padding: 6px 12px; border-radius: 4px; border: 1px solid #1f4e8c; background: #1f4e8c; color: #fff; font: inherit; cursor: pointer; }
+    button.secondary { background: #fff; color: #1f4e8c; }
+    button:disabled { opacity: .5; cursor: default; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid #eef1f4; vertical-align: top; }
+    th { font-size: 12px; color: #5b6b7a; }
+    code { font: 12px ui-monospace, Menlo, Consolas, monospace; word-break: break-all; }
+    .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .ok { background: #e6f4ea; color: #1e7e34; }
+    .todo { background: #fdf0e3; color: #a04400; }
+    .bad { background: #fdecea; color: #a3261b; }
+    .muted { background: #eef1f4; color: #5b6b7a; }
+    .banner { padding: 10px 12px; border-radius: 4px; margin: 8px 0; font-weight: 600; }
+    .banner.ok { background: #e6f4ea; } .banner.todo { background: #fdf0e3; } .banner.bad { background: #fdecea; }
+    ul { margin: 6px 0 0 18px; padding: 0; }
+    .hint { color: #5b6b7a; font-size: 12px; margin-top: 6px; }
+    pre { background: #f3f5f7; padding: 8px 10px; border-radius: 4px; margin: 6px 0; font: 12px ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+    [hidden] { display: none !important; }
+    details summary { cursor: pointer; color: #5b6b7a; font-size: 12px; margin: 6px 0; }
+    fieldset { border: 1px solid #dde3e9; border-radius: 4px; margin: 10px 0; padding: 8px 12px; }
+    legend { font-weight: 600; font-size: 13px; padding: 0 4px; }
+    .field { display: flex; gap: 8px; align-items: center; margin: 5px 0; }
+    .field > label { width: 260px; flex-shrink: 0; color: #3b4b5a; }
+    .field input[type=text], .field input[type=password], .field input[type=email] { flex: 1; padding: 5px 8px; border: 1px solid #c5ced6; border-radius: 4px; font: inherit; }
+    .field .req { color: #a3261b; }
+    fieldset .help { color: #5b6b7a; font-size: 12px; margin: -2px 0 6px 268px; }
+    .swatches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 18px; }
+    .swatch { display: flex; gap: 8px; align-items: center; }
+    .swatch input[type=color] { width: 36px; height: 26px; padding: 0; border: 1px solid #c5ced6; border-radius: 4px; background: none; }
+    .swatch code { color: #5b6b7a; }
+    .preview { display: flex; gap: 10px; align-items: center; padding: 12px; border-radius: 6px; margin-top: 8px; }
+    .preview .pbtn { padding: 6px 14px; border-radius: 4px; color: #fff; font-weight: 600; }
+    .preview .ppanel { padding: 6px 10px; border-radius: 4px; border: 1px solid; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+    <h1>Boomi Customer Sync <span id="version" style="font-weight:400;font-size:12px;opacity:.7"></span></h1>
+    <p>Boomi custom UI: which files does a customer folder need, will it work there, and a bundle to take with you.</p>
+    </div>
+    <div style="text-align:right"><button id="useWeb" hidden>Use web instead</button><div id="webInfo" class="hint" style="color:#fff;opacity:.8"></div></div>
+  </header>
+  <main>
+    <section>
+      <h2>1. Folders</h2>
+      <div class="row"><label for="source">Source (this project)</label><input id="source" type="text" /><button id="pickSource" class="secondary">Change…</button></div>
+      <div class="row"><label for="target">Customer folder</label><input id="target" type="text" placeholder="Pick the customer's folder to compare, or leave empty to bundle everything" /><button id="pickTarget" class="secondary">Choose…</button></div>
+      <div class="row"><label></label><label style="width:auto"><input id="frontendOnly" type="checkbox" /> Frontend only (production: <code>npm run build</code> needs no server files)</label></div>
+      <div class="row"><label></label><button id="compare">Compare</button><span id="mapInfo" class="hint"></span></div>
+    </section>
+
+    <section id="resultSection" hidden>
+      <h2>2. Files</h2>
+      <div id="banner" class="banner"></div>
+      <table><thead><tr><th>Status</th><th>File in source → file in customer folder</th><th>Change</th></tr></thead><tbody id="rows"></tbody></table>
+      <div id="bringBox" hidden>
+        <h2 style="margin-top:14px">Bring these files</h2>
+        <pre id="bringList"></pre>
+        <button id="copyList" class="secondary">Copy list</button>
+      </div>
+    </section>
+
+    <section id="checkSection" hidden>
+      <h2>3. Will it work there?</h2>
+      <div id="checkBanner" class="banner"></div>
+      <table><thead><tr><th>Setting (name only)</th><th>In customer .env</th><th>Needed</th><th>Shipped to the browser</th></tr></thead><tbody id="keys"></tbody></table>
+      <ul id="problems"></ul>
+      <p class="hint">Only the names of settings are read. Values are never read out or shown.</p>
+    </section>
+
+    <section>
+      <h2>4. Bundle to take to the customer</h2>
+      <div class="row"><label for="out">Save bundle in</label><input id="out" type="text" /><button id="pickOut" class="secondary">Change…</button></div>
+      <div class="row"><label></label><label style="width:auto"><input id="all" type="checkbox" /> Include every file, even identical ones</label></div>
+      <div class="row"><label></label><button id="export">Create bundle</button></div>
+      <div id="exportResult" hidden>
+        <div class="banner ok" id="exportBanner"></div>
+        <div class="row"><button id="revealZip" class="secondary">Show zip</button><button id="revealDir" class="secondary">Show folder</button></div>
+        <p class="hint">On the customer's Windows 11 machine: unzip the file, then run:</p>
+        <pre>apply.cmd "C:\path\to\customer-folder"</pre>
+        <p class="hint">Add <code>/dry</code> after the path to only see what would change. It backs up every file it replaces and checks the customer's settings by name.</p>
+      </div>
+      <div id="error" class="banner bad" hidden></div>
+    </section>
+    <section id="customerSection">
+      <h2>5. New customer</h2>
+      <p class="hint" style="margin-top:0">Makes a new customer folder from the customer template (kept in a private S3 bucket, never in git), with that customer's <code>.env</code> and colours, and the latest shared code from this project.</p>
+      <details>
+        <summary>Template storage (AWS S3)</summary>
+        <div class="row"><label for="tBucket">Bucket</label><input id="tBucket" type="text" /></div>
+        <div class="row"><label for="tRegion">Region</label><input id="tRegion" type="text" /></div>
+        <div class="row"><label for="tProfile">AWS profile</label><input id="tProfile" type="text" placeholder="empty = default sign-in on this machine" /></div>
+      </details>
+      <div class="row"><span id="templateStatus" class="hint" style="margin:0;flex:1">Template: not checked yet.</span><button id="checkTemplate" class="secondary">Check</button><button id="publishTemplate" class="secondary">Update template from a folder…</button></div>
+      <div class="row"><button id="startCustomer">Create new customer…</button></div>
+
+      <form id="customerForm" hidden autocomplete="off">
+        <fieldset>
+          <legend>Customer</legend>
+          <div class="field"><label for="cName">Customer name <span class="req">*</span></label><input id="cName" type="text" placeholder="Acme Corp" /></div>
+          <div class="field"><label for="cParent">Create in</label><input id="cParent" type="text" /><button type="button" id="pickParent" class="secondary">Choose…</button></div>
+          <div class="field"><label for="cFolder">Folder name <span class="req">*</span></label><input id="cFolder" type="text" /></div>
+        </fieldset>
+        <fieldset>
+          <legend>Copy settings from a folder <span class="hint" style="font-weight:400">(optional)</span></legend>
+          <div class="field"><label for="copyFrom">Existing customer folder</label><input id="copyFrom" type="text" placeholder="for example the folder the template was made from" /><button type="button" id="pickCopyFrom" class="secondary">Choose…</button><button type="button" id="copyEnv" class="secondary">Copy</button></div>
+          <div id="copyInfo" class="help" style="margin-left:268px"></div>
+        </fieldset>
+        <div id="envGroups"></div>
+        <fieldset>
+          <legend>Colours <span class="hint" style="font-weight:400">(start from the template's own colours)</span></legend>
+          <div id="swatches" class="swatches"></div>
+          <div id="preview" class="preview"><span class="pbtn">Button</span><span class="ppanel">Panel text</span><span class="ptext">Secondary text</span></div>
+          <div class="row"><button type="button" id="resetColors" class="secondary">Back to template colours</button></div>
+        </fieldset>
+        <div class="row"><label style="width:auto"><input id="copyLatest" type="checkbox" checked /> Also copy the latest shared code from this project (recommended)</label></div>
+        <div class="row"><button type="submit" id="createCustomer">Create customer folder</button><button type="button" id="cancelCustomer" class="secondary">Cancel</button></div>
+        <p class="hint">Values go only into the new folder's <code>.env</code>. They are not saved anywhere else and are never uploaded.</p>
+      </form>
+      <div id="customerResult" hidden>
+        <div class="banner ok" id="customerBanner"></div>
+        <pre id="customerNext"></pre>
+        <div class="row"><button id="revealCustomer" class="secondary">Show folder</button><button id="compareCustomer" class="secondary">Compare this folder (section 2)</button></div>
+      </div>
+      <fieldset id="testBox">
+        <legend>Test a customer folder</legend>
+        <p class="hint" style="margin-top:0">Starts the folder's own UI and messaging API on free localhost ports and runs the real flows against its Boomi account: query and create environment, create template, query and create connection. Takes a few minutes.</p>
+        <div class="field"><label for="testFolder">Customer folder</label><input id="testFolder" type="text" /><button type="button" id="pickTestFolder" class="secondary">Choose…</button></div>
+        <div class="row"><label style="width:auto"><input id="testCleanup" type="checkbox" checked /> Remove the test template and connection afterwards (recommended: keeps your own newest template the one Create Connection uses, and frees the connector licence)</label></div>
+        <div class="row"><button type="button" id="runTest">Test</button><span id="testPhase" class="hint" style="margin:0"></span></div>
+        <div id="testBanner" class="banner" hidden></div>
+        <table class="steps" id="testTable" hidden><thead><tr><th>Result</th><th>Step</th><th>Details</th><th>Time</th></tr></thead><tbody id="testSteps"></tbody></table>
+      </fieldset>
+      <div id="customerError" class="banner bad" hidden></div>
+    </section>
+  </main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const api = window.syncApi;
+  const state = { zip: "", dir: "" };
+
+  const STATUS = {
+    identical: ["Same", "ok"],
+    "eol-only": ["Same (line endings differ)", "ok"],
+    different: ["Different", "todo"],
+    "missing-in-target": ["Missing in customer folder", "todo"],
+    "missing-in-source": ["Missing in source", "bad"]
+  };
+
+  function el(tag, text, cls) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (cls) node.className = cls;
+    return node;
+  }
+  function pill(text, cls) { return el("span", text, "pill " + cls); }
+  function showError(message) { const box = $("error"); box.textContent = message || ""; box.hidden = !message; }
+
+  function renderRows(rows, hasTarget) {
+    const body = $("rows");
+    body.replaceChildren();
+    for (const row of rows) {
+      const [label, cls] = STATUS[hasTarget ? row.status : "identical"] || ["", "muted"];
+      const tr = el("tr");
+      const status = el("td");
+      if (row.status === "missing-in-source") status.appendChild(pill(STATUS["missing-in-source"][0], "bad"));
+      else status.appendChild(hasTarget ? pill(label, cls) : pill("Not compared", "muted"));
+      const path = el("td"); path.appendChild(el("code", row.from + "  →  " + row.to));
+      const change = el("td", row.status === "different" ? `+${row.added} / −${row.removed} lines` : "");
+      tr.append(status, path, change);
+      body.appendChild(tr);
+    }
+    const todo = rows.filter((r) => r.status === "different" || r.status === "missing-in-target");
+    const banner = $("banner");
+    if (!hasTarget) {
+      banner.className = "banner todo";
+      banner.textContent = `${rows.length} files are shared with a customer folder. Choose the customer's folder to see which ones it needs.`;
+    } else if (todo.length) {
+      banner.className = "banner todo";
+      banner.textContent = `${todo.length} of ${rows.length} file(s) need to be brought to the customer folder.`;
+    } else {
+      banner.className = "banner ok";
+      banner.textContent = "The customer folder already has all of the latest shared code.";
+    }
+    $("bringBox").hidden = !(hasTarget && todo.length);
+    $("bringList").textContent = todo.map((r) => r.from + "  →  " + r.to).join("\n");
+    $("resultSection").hidden = false;
+  }
+
+  function renderCheck(check) {
+    $("checkSection").hidden = !check;
+    if (!check) return;
+    const body = $("keys");
+    body.replaceChildren();
+    for (const key of check.keys) {
+      const tr = el("tr");
+      const name = el("td"); name.appendChild(el("code", key.key));
+      const envCell = el("td");
+      envCell.appendChild(key.env === "set" ? pill("set", "ok") : pill(key.env === "empty" ? "empty" : "missing", key.required ? "bad" : "muted"));
+      const needed = el("td", key.required ? "required" : "optional");
+      const shipped = el("td");
+      if (!key.production) shipped.appendChild(pill("dev only", "muted"));
+      else if (key.shipped === null) shipped.appendChild(pill("not checked", "muted"));
+      else shipped.appendChild(key.shipped ? pill("yes", "ok") : pill("no", key.env === "set" ? "bad" : "muted"));
+      tr.append(name, envCell, needed, shipped);
+      body.appendChild(tr);
+    }
+    const banner = $("checkBanner");
+    banner.className = "banner " + (check.problems.length ? "bad" : "ok");
+    banner.textContent = check.problems.length ? `${check.problems.length} problem(s) to fix in the customer folder.` : "Settings look right for the latest code.";
+    const list = $("problems");
+    list.replaceChildren(...check.problems.map((p) => el("li", p)));
+  }
+
+  async function compare() {
+    showError("");
+    $("compare").disabled = true;
+    try {
+      const targetRoot = $("target").value.trim();
+      const result = await api.compare({ sourceRoot: $("source").value, targetRoot, frontendOnly: $("frontendOnly").checked });
+      renderRows(result.rows, Boolean(targetRoot));
+      renderCheck(result.check);
+    } catch (error) {
+      showError(error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    }
+    $("compare").disabled = false;
+  }
+
+  async function makeBundle() {
+    showError("");
+    $("exportResult").hidden = true;
+    $("export").disabled = true;
+    try {
+      const result = await api.exportBundle({ sourceRoot: $("source").value, targetRoot: $("target").value.trim(), outDir: $("out").value, all: $("all").checked, frontendOnly: $("frontendOnly").checked });
+      state.zip = result.zipPath; state.dir = result.bundleDir;
+      $("exportBanner").textContent = `Bundle created with ${result.files.length} file(s): ${result.zipPath}`;
+      $("exportResult").hidden = false;
+    } catch (error) {
+      showError(error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ""));
+    }
+    $("export").disabled = false;
+  }
+
+  async function pick(inputId, title) {
+    const folder = await api.pickFolder(title);
+    if (folder) $(inputId).value = folder;
+  }
+
+  $("pickSource").onclick = () => pick("source", "Source folder (this project)");
+  $("pickTarget").onclick = () => pick("target", "Customer folder");
+  $("pickOut").onclick = () => pick("out", "Where to save the bundle");
+  $("compare").onclick = compare;
+  $("frontendOnly").onchange = compare;
+  $("export").onclick = makeBundle;
+  $("revealZip").onclick = () => api.reveal(state.zip);
+  $("revealDir").onclick = () => api.reveal(state.dir);
+  $("copyList").onclick = async () => { await navigator.clipboard.writeText($("bringList").textContent); $("copyList").textContent = "Copied"; setTimeout(() => ($("copyList").textContent = "Copy list"), 1500); };
+
+  // ---- 5. New customer ----
+  const tpl = { colors: [], groups: [] };
+  const store = () => ({ bucket: $("tBucket").value.trim(), region: $("tRegion").value.trim(), profile: $("tProfile").value.trim() });
+  const cleanError = (error) => error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  function customerError(message) { const box = $("customerError"); box.textContent = message || ""; box.hidden = !message; }
+  const slug = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 60);
+
+  async function checkTemplate() {
+    customerError("");
+    $("templateStatus").textContent = "Template: checking…";
+    try {
+      const info = await api.templateInfo(store());
+      $("templateStatus").textContent = info.exists
+        ? `Template: ${info.files || "?"} files, uploaded ${new Date(info.lastModified).toLocaleString()} (${info.location})`
+        : `Template: none yet in ${info.location}. Use "Update template from a folder…" with a customer folder first.`;
+    } catch (error) {
+      $("templateStatus").textContent = "Template: could not check.";
+      customerError(cleanError(error));
+    }
+  }
+
+  async function publishTemplate() {
+    customerError("");
+    try {
+      const result = await api.templatePublish(store());
+      if (result) $("templateStatus").textContent = `Template updated from ${result.folder}: ${result.files} files to ${result.location}.`;
+    } catch (error) { customerError(cleanError(error)); }
+  }
+
+  function renderEnvGroups(groups) {
+    const box = $("envGroups");
+    box.replaceChildren();
+    for (const group of groups) {
+      const fs = el("fieldset");
+      fs.appendChild(el("legend", group.title));
+      for (const field of group.fields) {
+        const row = el("div", undefined, "field");
+        const label = el("label", field.label + " ");
+        label.htmlFor = "env_" + field.key;
+        if (field.required) label.appendChild(el("span", "*", "req"));
+        const input = el("input");
+        input.id = "env_" + field.key;
+        input.dataset.key = field.key;
+        input.type = field.secret ? "password" : field.type === "email" ? "email" : "text";
+        input.placeholder = field.default || field.placeholder || "";
+        input.spellcheck = false;
+        row.append(label, input);
+        if (field.secret) {
+          const show = el("button", "Show", "secondary"); show.type = "button";
+          show.onclick = () => { input.type = input.type === "password" ? "text" : "password"; show.textContent = input.type === "password" ? "Show" : "Hide"; };
+          row.appendChild(show);
+        }
+        if (field.generate) {
+          const gen = el("button", "Generate", "secondary"); gen.type = "button";
+          gen.onclick = async () => { input.value = await api.newRecordKey(); };
+          row.appendChild(gen);
+        }
+        fs.appendChild(row);
+        const note = el("div", field.key + (field.help ? " · " + field.help : ""), "help");
+        fs.appendChild(note);
+      }
+      box.appendChild(fs);
+    }
+  }
+
+  function colorValue(name) { const input = document.querySelector(`[data-color="${name}"]`); return input ? input.value : ""; }
+  function updatePreview() {
+    const pick = (name, fallback) => colorValue(name) || fallback;
+    const p = $("preview");
+    p.style.background = `linear-gradient(160deg, ${pick("--page-bg-top", "#f6f8fb")}, ${pick("--page-bg-bottom", "#e0e8f4")})`;
+    p.querySelector(".pbtn").style.background = pick("--brand-primary", "#1f4e8c");
+    const panel = p.querySelector(".ppanel");
+    panel.style.background = pick("--brand-panel", "#fff"); panel.style.borderColor = pick("--brand-border", "#dde3e9"); panel.style.color = pick("--brand-ink", "#1c2430");
+    p.querySelector(".ptext").style.color = pick("--brand-slate", "#425466");
+  }
+  function renderSwatches(colors) {
+    const box = $("swatches");
+    box.replaceChildren();
+    for (const color of colors) {
+      const row = el("label", undefined, "swatch");
+      const input = el("input"); input.type = "color"; input.value = color.value; input.dataset.color = color.name;
+      const code = el("code", color.value);
+      input.oninput = () => { code.textContent = input.value; updatePreview(); };
+      row.append(input, el("span", color.label), code);
+      box.appendChild(row);
+    }
+    if (!colors.length) box.appendChild(el("span", "The template's stylesheet has no colour tokens to change.", "hint"));
+    updatePreview();
+  }
+
+  async function startCustomer() {
+    customerError("");
+    $("customerResult").hidden = true;
+    $("startCustomer").disabled = true;
+    $("startCustomer").textContent = "Downloading the template…";
+    try {
+      const loaded = await api.templateLoad(store());
+      tpl.colors = loaded.colors; tpl.groups = loaded.groups;
+      renderEnvGroups(loaded.groups);
+      renderSwatches(loaded.colors);
+      $("templateStatus").textContent = `Template: ${loaded.files} files, made ${new Date(loaded.createdAt).toLocaleString()}.`;
+      $("customerForm").hidden = false;
+      $("cName").focus();
+    } catch (error) { customerError(cleanError(error)); }
+    $("startCustomer").disabled = false;
+    $("startCustomer").textContent = "Create new customer…";
+  }
+
+  async function createCustomer(event) {
+    event.preventDefault();
+    customerError("");
+    const env = {};
+    document.querySelectorAll("#envGroups input[data-key]").forEach((input) => { env[input.dataset.key] = input.value; });
+    const colors = {};
+    tpl.colors.forEach((color) => { colors[color.name] = colorValue(color.name); });
+    if (!$("cName").value.trim()) { customerError("Enter the customer name."); return; }
+    $("createCustomer").disabled = true;
+    try {
+      const result = await api.createCustomer({
+        customerName: $("cName").value.trim(), parentDir: $("cParent").value, folderName: $("cFolder").value.trim(),
+        env, colors, copyLatest: $("copyLatest").checked, sourceRoot: $("source").value
+      });
+      state.customer = result.folder;
+      $("testFolder").value = result.folder;
+      $("copyInfo").textContent = "";
+      document.querySelectorAll("#envGroups input").forEach((input) => { input.value = ""; });
+      $("customerForm").hidden = true;
+      $("customerBanner").textContent = `Created ${result.folder}: ${result.files} template files, ${result.envKeysSet} settings in .env, ${result.colorsChanged} colour(s) changed, ${result.copied.length} shared file(s) updated.`;
+      $("customerNext").textContent = [
+        "Next, in a terminal:",
+        `  cd "${result.folder}/custom-ui-app"`,
+        "  npm install",
+        "  npm run build        (production: deploy dist/)",
+        "  npm run dev          (local, with the messaging API: npm install in custom-messaging-api too)"
+      ].join("\n");
+      $("customerResult").hidden = false;
+    } catch (error) { customerError(cleanError(error)); }
+    $("createCustomer").disabled = false;
+  }
+
+  // ---- Copy settings from another customer folder ----
+  async function copyEnv() {
+    customerError("");
+    try {
+      const result = await api.envFromFolder($("copyFrom").value.trim());
+      const keys = new Set(result.keys);
+      document.querySelectorAll("#envGroups input[data-key]").forEach((input) => {
+        if (keys.has(input.dataset.key)) input.placeholder = "copied from " + result.folder.split(/[\\/]/).pop() + " (type to replace)";
+      });
+      $("copyInfo").textContent = `${result.keys.length} setting(s) will be copied from ${result.folder}. Values are not shown here; anything you type replaces them. The corporate proxy is never copied (it depends on the network, not the customer).`;
+    } catch (error) { customerError(cleanError(error)); }
+  }
+
+  // ---- Test ----
+  const RESULT = { true: ["Passed", "ok"], warning: ["Warning", "todo"], false: ["Failed", "bad"] };
+  function renderTest(status) {
+    const body = $("testSteps");
+    body.replaceChildren();
+    for (const step of status.steps || []) {
+      const [label, cls] = RESULT[String(step.ok)] || ["", "muted"];
+      const tr = el("tr");
+      const r = el("td"); r.appendChild(pill(label, cls));
+      tr.append(r, el("td", step.step), el("td", step.detail), el("td", Math.round(step.ms / 1000) + " s"));
+      body.appendChild(tr);
+    }
+    if (status.current) {
+      const tr = el("tr");
+      const r = el("td"); r.appendChild(pill("Running", "muted"));
+      tr.append(r, el("td", status.current, "running"), el("td", ""), el("td", ""));
+      body.appendChild(tr);
+    }
+    $("testTable").hidden = !body.children.length;
+    $("testPhase").textContent = status.phase ? `${status.phase} (${status.seconds} s)` : "";
+    const banner = $("testBanner");
+    if (status.state === "running") { banner.hidden = true; return; }
+    banner.hidden = false;
+    const warnings = (status.steps || []).filter((s) => s.ok === "warning").length;
+    if (status.state === "passed") {
+      banner.className = "banner " + (warnings ? "todo" : "ok");
+      banner.textContent = warnings ? `Works, with ${warnings} warning(s) below.` : "All steps passed: this customer folder works.";
+    } else if (status.state === "failed") {
+      banner.className = "banner bad"; banner.textContent = "Some steps failed; see below.";
+    } else {
+      banner.className = "banner bad"; banner.textContent = "The test could not run: " + status.error;
+    }
+  }
+  async function runTest() {
+    customerError("");
+    const folder = $("testFolder").value.trim();
+    if (!folder) { customerError("Choose the customer folder to test."); return; }
+    $("runTest").disabled = true;
+    $("testBanner").hidden = true;
+    try {
+      const { jobId } = await api.testStart({ folder, cleanup: $("testCleanup").checked });
+      for (;;) {
+        const status = await api.testStatus(jobId);
+        renderTest(status);
+        if (status.state !== "running") break;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    } catch (error) { customerError(cleanError(error)); }
+    $("runTest").disabled = false;
+  }
+
+  $("copyEnv").onclick = copyEnv;
+  $("pickCopyFrom").onclick = () => pick("copyFrom", "Customer folder to copy settings from");
+  $("pickTestFolder").onclick = () => pick("testFolder", "Customer folder to test");
+  $("runTest").onclick = runTest;
+  $("useWeb").onclick = async () => {
+    try {
+      const { url } = await api.openWeb();
+      $("webInfo").textContent = "Opened in your browser: " + url.split("?")[0];
+    } catch (error) { showError(cleanError(error)); }
+  };
+  $("checkTemplate").onclick = checkTemplate;
+  $("publishTemplate").onclick = publishTemplate;
+  $("startCustomer").onclick = startCustomer;
+  $("customerForm").onsubmit = createCustomer;
+  $("cancelCustomer").onclick = () => { document.querySelectorAll("#envGroups input").forEach((i) => { i.value = ""; }); $("copyInfo").textContent = ""; api.envCopyClear(); $("customerForm").hidden = true; };
+  $("pickParent").onclick = () => pick("cParent", "Where to create the customer folder");
+  $("cName").oninput = () => { if (!$("cFolder").dataset.touched) $("cFolder").value = slug($("cName").value); };
+  $("cFolder").oninput = () => { $("cFolder").dataset.touched = "1"; };
+  $("resetColors").onclick = () => renderSwatches(tpl.colors);
+  $("revealCustomer").onclick = () => api.reveal(state.customer);
+  $("compareCustomer").onclick = () => { $("target").value = state.customer; compare(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  (async () => {
+    const d = await api.defaults();
+    $("tBucket").value = d.templateStore.bucket; $("tRegion").value = d.templateStore.region; $("tProfile").value = d.templateStore.profile || "";
+    $("cParent").value = d.customerParent || "";
+    $("useWeb").hidden = Boolean(api.isWeb);
+    if (api.isWeb) document.title = "Boomi Customer Sync (web)";
+    $("source").value = d.sourceRoot; $("target").value = d.targetRoot; $("out").value = d.outDir;
+    $("mapInfo").textContent = `Map: ${d.mapName}${d.guardWords ? ` · ${d.guardWords} guarded word(s)` : ""}`;
+    $("version").textContent = d.version ? "v" + d.version : "";
+    if (d.mapProblems.length) showError("The sync map is not usable: " + d.mapProblems.join(" "));
+    else if (!d.sourceRoot) showError("First, choose the source folder: the project folder that contains the frontend and server folders.");
+    else await compare();
+  })();
+</script>
+</body>
+</html>

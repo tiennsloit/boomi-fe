@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Boomi Settings (dev)</title>
+  </head>
+  <body>
+    <!-- index.jsx is injected here by main.ts so the fragment stays the single
+         source of markup for both this dev harness and the Boomi platform. -->
+    <div id="app"></div>
+    <!-- Module scripts run in order: main.ts injects the markup and the
+         messaging stub, then index.ts drives it. -->
+    <script type="module" src="/main.ts"></script>
+    <script type="module" src="/index.ts"></script>
+  </body>
+</html>
