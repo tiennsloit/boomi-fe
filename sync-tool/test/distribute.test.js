@@ -58,7 +58,7 @@ test("distribute: copies frontend and server without local-only files, writes .e
   const ui = JSON.parse(fs.readFileSync(path.join(dir, "frontend", "package.json"), "utf8")).scripts;
   assert.equal(ui.start, "vite");
   assert.equal(ui.prestart, "node scripts/ensure-packages.mjs");
-  assert.equal(ui.build, "vite build", "build is the standard dist/ build");
+  assert.equal(ui.build, "node build-dist.mjs", "build makes dist/ with index.html, css/, js/");
   assert.equal(ui["build:boomi"], "node build-boomi.mjs");
   assert.equal(ui.prebuild, "node scripts/ensure-packages.mjs");
   const api = JSON.parse(fs.readFileSync(path.join(dir, "server", "package.json"), "utf8")).scripts;

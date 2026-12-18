@@ -76,9 +76,9 @@ function customerEnv(text, theme) {
 }
 
 // Scripts the customer runs. "start" installs packages on the first run.
-// "build" is the standard Vite build: dist/ with index.html and assets/, to
-// put on any web server. The page uses the host's messaging library when the
-// page has one (window.MessagingLib) and the local server/ otherwise.
+// "build" makes dist/ the way this project always has: index.html, css/
+// (UI kit *.mdpi.min.css + index.css) and js/ (UI kit *.sm.ui.min.js +
+// index.js); the page loads the platform's messaging library (MESSAGING_LIB_URL).
 // "build:boomi" makes the single-file bundle for the Boomi platform.
 function customerScripts(part, scripts) {
   const next = { ...scripts };
@@ -86,7 +86,7 @@ function customerScripts(part, scripts) {
   if (part === "frontend") {
     next.start = "vite";
     next.prebuild = "node scripts/ensure-packages.mjs";
-    next.build = "vite build";
+    next.build = "node build-dist.mjs";
     next["build:boomi"] = "node build-boomi.mjs";
   } else {
     next.start = "node server.js";
@@ -129,10 +129,15 @@ In \`frontend/\` run:
 
     npm run build
 
-This makes the standard \`frontend/dist/\` folder (\`index.html\` and
-\`assets/\`). Put the contents of \`dist/\` on your web server. In production
-the page calls your Boomi platform's own messaging library, so \`server/\` is
-not used there.
+This makes \`frontend/dist/\`:
+
+    dist/index.html
+    dist/css/   the UI kit's *.mdpi.min.css and index.css (app styles + theme)
+    dist/js/    the UI kit's *.sm.ui.min.js and index.js (the app)
+
+Put the contents of \`dist/\` on your web server. The page talks to Boomi
+through your platform's messaging library (\`MESSAGING_LIB_URL\` in \`.env\`),
+so \`server/\` is not used there.
 
 For the Boomi platform's custom UI (one script file), run
 \`npm run build:boomi\` instead: it makes \`frontend/build/index.js\`.${theme && theme !== "generic" ? `\n\nThe look comes from \`frontend/themes/${theme}.css\` (\`VITE_UI_THEME\` in \`.env\`).` : ""}

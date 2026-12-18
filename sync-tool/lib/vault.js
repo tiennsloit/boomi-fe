@@ -50,7 +50,11 @@ function customerOf(rel) {
 // A theme for the generic UI (git-ignored, see lib/themes.js).
 const isThemeName = (rel) => /^frontend\/themes\/[a-z0-9][a-z0-9-]*\.css$/.test(rel);
 
-const isVaultName = (rel) => isEnvName(rel) || TOOL_FILES.includes(rel) || isThemeName(rel) || customerOf(rel) !== null;
+// The device UI kit the production page loads (git-ignored, see frontend/build-dist.mjs).
+const isVendorName = (rel) => /^frontend\/vendor\/[A-Za-z0-9][A-Za-z0-9._-]*\.(css|js)$/.test(rel);
+
+const isVaultName = (rel) =>
+  isEnvName(rel) || TOOL_FILES.includes(rel) || isThemeName(rel) || isVendorName(rel) || customerOf(rel) !== null;
 
 // Where a vault file lives on this computer; null for a customer folder that has
 // not been added here.
@@ -75,6 +79,11 @@ function localNames(root, folders) {
     names.push(...fs.readdirSync(path.join(root, "frontend", "themes")).map((name) => `frontend/themes/${name}`).filter(isThemeName));
   } catch {
     // no themes here
+  }
+  try {
+    names.push(...fs.readdirSync(path.join(root, "frontend", "vendor")).map((name) => `frontend/vendor/${name}`).filter(isVendorName));
+  } catch {
+    // no UI kit here
   }
   names.push(...folders.map((folder) => `customers/${path.basename(folder)}/.env`));
   return [...new Set(names)].filter((rel) => readFile(localPath(rel, root, folders)) !== null).sort();

@@ -21,3 +21,4 @@ frontend/themes/
 # One-off check scripts and raw Boomi component dumps: local only
 frontend/_verify_*
 frontend/sf_*.xml
+frontend/vendor/
