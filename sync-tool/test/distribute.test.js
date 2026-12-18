@@ -58,8 +58,9 @@ test("distribute: copies frontend and server without local-only files, writes .e
   const ui = JSON.parse(fs.readFileSync(path.join(dir, "frontend", "package.json"), "utf8")).scripts;
   assert.equal(ui.start, "vite");
   assert.equal(ui.prestart, "node scripts/ensure-packages.mjs");
-  assert.equal(ui.build, "node build-boomi.mjs", "build makes the deployable bundle");
-  assert.equal(ui["build:vite"], "vite build");
+  assert.equal(ui.build, "vite build", "build is the standard dist/ build");
+  assert.equal(ui["build:boomi"], "node build-boomi.mjs");
+  assert.equal(ui.prebuild, "node scripts/ensure-packages.mjs");
   const api = JSON.parse(fs.readFileSync(path.join(dir, "server", "package.json"), "utf8")).scripts;
   assert.equal(api.start, "node server.js");
   assert.equal(api.prestart, "node scripts/ensure-packages.mjs");
@@ -85,7 +86,11 @@ test("distribute: generic theme copies no theme; refuses an existing folder, a m
 });
 
 test("distribute: customerEnv keeps comments and other values, drops ENV_FILE and proxies", () => {
-  const out = customerEnv("# a comment\nA=1\nENV_FILE=.env.x\nHTTPS_PROXY=http://p\nVITE_UI_THEME=old\n", "generic");
+  const out = customerEnv(
+    "# a comment\nA=1\nENV_FILE=.env.x\nHTTPS_PROXY=http://p\nVITE_UI_THEME=old\n" +
+      "# (off-network) VITE_CORPORATE_PROXY_URL=http://user:pass@proxy:9090\n# VITE_CORPORATE_PROXY_URL=\n# OTHER=https://u:p@host/x\n",
+    "generic"
+  );
   assert.match(out, /# a comment\nA=1\n/);
-  assert.doesNotMatch(out, /ENV_FILE|HTTPS_PROXY|VITE_UI_THEME/);
+  assert.doesNotMatch(out, /ENV_FILE|HTTPS_PROXY|VITE_UI_THEME|CORPORATE_PROXY|user:pass|u:p@/, "active and commented proxies and credentials in URLs are dropped");
 });

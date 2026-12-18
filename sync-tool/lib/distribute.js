@@ -52,8 +52,13 @@ function copyTree(from, to, copied, base) {
 // The company's settings file, ready for the customer: this computer's proxy
 // removed, the chosen theme set. Other lines (and comments) are kept as they are.
 function customerEnv(text, theme) {
+  // Commented-out lines count too: "# VITE_CORPORATE_PROXY_URL=http://user:pass@…"
+  // still carries the proxy password.
   const lines = text.split(/\r?\n/).filter((line) => {
-    const key = (/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line) || [])[1];
+    const key = (/^[\s#]*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/.exec(line.replace(/^\s*#\s*\([^)]*\)\s*/, "# ")) || [])[1];
+    if (/:\/\/[^\s/@:]+:[^\s/@]+@/.test(line)) {
+      return false; // any URL with a user:password in it
+    }
     return !key || (!DROP_KEYS.has(key) && key !== "VITE_UI_THEME");
   });
   while (lines.length && !lines[lines.length - 1].trim()) {
@@ -70,18 +75,19 @@ function customerEnv(text, theme) {
   );
 }
 
-// Scripts the customer runs. "start" installs packages on the first run;
-// "build" makes the deployable bundle (build/index.js), which uses the host's
-// messaging library, so it needs no server/.
+// Scripts the customer runs. "start" installs packages on the first run.
+// "build" is the standard Vite build: dist/ with index.html and assets/, to
+// put on any web server. The page uses the host's messaging library when the
+// page has one (window.MessagingLib) and the local server/ otherwise.
+// "build:boomi" makes the single-file bundle for the Boomi platform.
 function customerScripts(part, scripts) {
   const next = { ...scripts };
   next.prestart = "node scripts/ensure-packages.mjs";
   if (part === "frontend") {
     next.start = "vite";
-    next["build:vite"] = scripts.build;
     next.prebuild = "node scripts/ensure-packages.mjs";
-    next.build = "node build-boomi.mjs";
-    delete next["build:boomi"];
+    next.build = "vite build";
+    next["build:boomi"] = "node build-boomi.mjs";
   } else {
     next.start = "node server.js";
     delete next.dev;
@@ -123,9 +129,13 @@ In \`frontend/\` run:
 
     npm run build
 
-This makes \`frontend/build/index.js\`. Put it on your server: in production the
-page calls your Boomi platform's own messaging library, so \`server/\` is not
-used there.${theme && theme !== "generic" ? `\n\nThe look comes from \`frontend/themes/${theme}.css\` (\`VITE_UI_THEME\` in \`.env\`).` : ""}
+This makes the standard \`frontend/dist/\` folder (\`index.html\` and
+\`assets/\`). Put the contents of \`dist/\` on your web server. In production
+the page calls your Boomi platform's own messaging library, so \`server/\` is
+not used there.
+
+For the Boomi platform's custom UI (one script file), run
+\`npm run build:boomi\` instead: it makes \`frontend/build/index.js\`.${theme && theme !== "generic" ? `\n\nThe look comes from \`frontend/themes/${theme}.css\` (\`VITE_UI_THEME\` in \`.env\`).` : ""}
 
 ## Keep it safe
 
