@@ -6,6 +6,8 @@
   "description": "Scan to Boomi custom UI: markup fragment (index.jsx) and its behaviour (index.ts), with a Vite dev harness.",
   "scripts": {
     "dev": "vite",
+    "start": "vite",
+    "prestart": "node scripts/ensure-packages.mjs",
     "build": "vite build",
     "build:boomi": "node build-boomi.mjs",
     "preview": "vite preview",

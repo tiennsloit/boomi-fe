@@ -13,6 +13,7 @@ const { createVault } = require("./lib/vault");
 const { readSavedTokens } = require("./lib/records");
 const { accountFile, accountForm, resolveAccount, writeAccount, updateAccount, checkMaster, readEnv, setTheme } = require("./lib/account");
 const { listThemes } = require("./lib/themes");
+const { prepareDistribution } = require("./lib/distribute");
 
 const iconPath = path.join(__dirname, "build", "icon.png");
 const settingsFile = () => path.join(app.getPath("userData"), "launcher.json");
@@ -267,6 +268,28 @@ const handlers = {
     const env = { ...process.env };
     delete env.ELECTRON_RUN_AS_NODE;
     spawn(process.execPath, args, { detached: true, stdio: "ignore", env }).unref();
+  },
+
+  // A ready-to-run copy for this company, for a customer's computer: frontend,
+  // server, its settings and its theme. The folder holds secrets: zip it, send
+  // it, then delete it.
+  async "prepare-distribution"(id) {
+    const profile = profileById(id);
+    if (profile.kind !== "env") {
+      throw new Error("A customer folder is already a copy of its own: zip that folder instead (without node_modules).");
+    }
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: `Where should the copy for ${profile.name} go?`,
+      buttonLabel: "Put the copy here",
+      defaultPath: app.getPath("desktop"),
+      properties: ["openDirectory", "createDirectory"]
+    });
+    if (picked.canceled) {
+      return null;
+    }
+    const result = prepareDistribution({ root: projectRoot(), envFile: profile.envFile, theme: profile.theme, dest: picked.filePaths[0], name: profile.name });
+    shell.showItemInFolder(path.join(result.dir, "START-HERE.md"));
+    return { dir: result.dir, count: result.files.length, theme: profile.theme };
   },
 
   "copy-text"(text) {

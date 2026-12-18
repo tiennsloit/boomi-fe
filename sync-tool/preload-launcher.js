@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("launcher", {
   pickProject: call("pick-project"),
   showTokens: call("show-tokens"),
   copyText: call("copy-text"),
+  prepareDistribution: call("prepare-distribution"),
   openSync: call("open-sync"),
   setTheme: call("set-theme"),
   accountForm: call("account-form"),

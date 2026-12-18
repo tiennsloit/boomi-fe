@@ -6,6 +6,7 @@
   "description": "Local dev messaging API for the Scan to Boomi custom UI, plus a Boomi Platform API mock.",
   "scripts": {
     "dev": "node dev.js",
+    "prestart": "node scripts/ensure-packages.mjs",
     "start": "node server.js",
     "mock": "node boomi-mock-server.js"
   },

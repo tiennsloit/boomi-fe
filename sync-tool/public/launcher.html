@@ -108,6 +108,12 @@
     $("message").textContent = error ? String(error.message || error).replace(/^Error invoking remote method '[^']+': (Error: )?/, "") : "";
   }
 
+  function showNote(text) {
+    $("message").hidden = false;
+    $("message").className = "note good";
+    $("message").textContent = text;
+  }
+
   const act = (work) => async () => {
     showError(null);
     try {
@@ -199,6 +205,30 @@
     }
     actions.append(element("button", { textContent: "Token & settings…", className: "secondary", title: "Change the master API token, account, users, ports and proxy", onclick: () => openAccount(profile) }));
     actions.append(button("Edit as text", () => window.launcher.editSettings(profile.id), true));
+    if (profile.kind === "env") {
+      actions.append(
+        element("button", {
+          textContent: "Prepare for distribute",
+          className: "secondary",
+          title: "Copy the frontend, server, settings and theme into a folder you choose, ready to zip and run on a customer's computer (Windows too)",
+          onclick: async () => {
+            showError(null);
+            try {
+              const done = await window.launcher.prepareDistribution(profile.id);
+              if (done) {
+                showNote(
+                  `Ready: ${done.dir} (${done.count} files, theme: ${done.theme}). Zip that folder and send it. ` +
+                    "It holds this company's token: delete the folder and the zip after sending. " +
+                    "On the customer's computer: npm run start in server, then in frontend (see START-HERE.md)."
+                );
+              }
+            } catch (error) {
+              showError(error);
+            }
+          }
+        })
+      );
+    }
     if (!tokenViews.has(profile.id)) {
       actions.append(element("button", { textContent: "Show saved tokens", className: "secondary", onclick: () => loadTokens(profile.id, profile.customerAccount) }));
     }
