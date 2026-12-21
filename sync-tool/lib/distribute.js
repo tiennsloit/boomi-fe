@@ -21,7 +21,7 @@ const ROOT_FILES = [".env.example", ".gitignore", ".gitattributes"];
 
 // Never copied: installed packages, build output, assistant memory, local
 // tool files, one-off dumps, and themes (only the chosen one is added).
-const SKIP_NAMES = new Set(["node_modules", "dist", "build", ".claude-memory", ".gu-memory", ".claude", ".DS_Store", ".git", "themes"]);
+const SKIP_NAMES = new Set(["node_modules", "dist", "dist.new", "build", ".claude-memory", ".gu-memory", ".claude", ".DS_Store", ".git", "themes"]);
 const SKIP_PATTERNS = [/^_verify_/, /^sf_.*\.xml$/, /^\.env(\..*)?$/, /\.log$/];
 
 // This computer only: the corporate proxy (it carries a password) and the

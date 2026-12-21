@@ -15,9 +15,14 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
+import { stop as stopEsbuild } from "esbuild";
 import { bundleUi, envFile, here, readEnv } from "./ui-bundle.mjs";
 
-const outDir = join(here, "dist");
+// Everything is built in dist.new/ and only replaces dist/ once it is all
+// there: a failed build (index.js not bundled) leaves the previous dist/ as it
+// was, never a dist/ with the styles but no app.
+const finalDir = join(here, "dist");
+const outDir = join(here, "dist.new");
 const vendorDir = join(here, "vendor");
 const env = readEnv();
 
@@ -59,7 +64,36 @@ fs.writeFileSync(join(outDir, "css", "index.css"), css);
 // The CSS is served from a CDN: a new ?v= makes browsers fetch the changed file.
 const cssVersion = createHash("sha256").update(css).digest("hex").slice(0, 8);
 
-const count = await bundleUi(join(outDir, "js", "index.js"));
+let count = 0;
+try {
+  count = await bundleUi(join(outDir, "js", "index.js"));
+  if (!fs.existsSync(join(outDir, "js", "index.js"))) {
+    throw new Error("the bundler finished but wrote no js/index.js");
+  }
+} catch (error) {
+  fs.rmSync(outDir, { recursive: true, force: true });
+  const message = String((error && error.message) || error).trim();
+  // When esbuild itself could not run, its own error is printed above and
+  // the message here only says its service stopped.
+  const detail = /service (was stopped|is no longer running)/i.test(message)
+    ? `esbuild stopped before it could bundle (${message}); its own error is printed above.`
+    : message;
+  console.error(
+    [
+      "",
+      "BUILD FAILED: js/index.js (the app) could not be bundled, so dist/ was left as it was.",
+      "",
+      detail,
+      "",
+      "If this says esbuild could not start (EPERM, EACCES, ENOENT, \"blocked\"), security software",
+      "may have stopped it: delete frontend/node_modules and run npm run build again.",
+      ""
+    ].join("\n")
+  );
+  // Stop the bundler's worker before leaving, or it fails noisily mid-write.
+  await stopEsbuild();
+  process.exit(1);
+}
 
 const libUrl = String(env.MESSAGING_LIB_URL || "").trim();
 if (!libUrl) {
@@ -78,5 +112,8 @@ const html = [
   ""
 ].join("\n");
 fs.writeFileSync(join(outDir, "index.html"), html);
+
+fs.rmSync(finalDir, { recursive: true, force: true });
+fs.renameSync(outDir, finalDir);
 
 console.log(`dist/ built from ${envFile}: index.html, css/ (${[...kitCss, "index.css"].join(", ")}), js/ (${[...kitJs, "index.js"].join(", ")}); ${count} VITE_* value(s); theme ${cssFile === themeFile ? theme : "generic"}`);
