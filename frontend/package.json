@@ -16,8 +16,11 @@
     "build:vite": "vite build"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0",
+    "esbuild": "npm:esbuild-wasm@0.25.12",
     "typescript": "5.7",
     "vite": "^6.0.7"
+  },
+  "overrides": {
+    "esbuild": "npm:esbuild-wasm@0.25.12"
   }
 }
