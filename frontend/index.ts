@@ -1276,6 +1276,9 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
       note.textContent = "No X-WSS-* headers found in this process's script.";
       fieldsRow.appendChild(note);
     }
+    const recordIdHelp = headerInputs.has("recordId")
+      ? buildRecordIdHelp(readMicrosoftConnectionInfo(currentConnectionXml)?.orgUrl || "", headerInputs.get("entity"))
+      : null;
 
     const actions = document.createElement("div");
     actions.className = "api-url-test";
@@ -1342,6 +1345,9 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
     actions.appendChild(fileInput);
 
     wrapper.appendChild(fieldsRow);
+    if (recordIdHelp) {
+      wrapper.appendChild(recordIdHelp);
+    }
     wrapper.appendChild(actions);
     const scriptUpdate = buildConnectionScriptUpdate();
     if (scriptUpdate) {
@@ -1755,6 +1761,20 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
         message:
           "Upload failed: this endpoint is not live (gateway 404, unknown operation). Its process is not deployed. " +
           "Deploy it in Boomi (it needs a free Standard connector license), or redeploy the API Service if the route is new, then try again."
+      };
+    }
+
+    // The gateway's own error page (e.g. "502 Bad Gateway"): it stopped
+    // waiting for the process, or the process failed without an answer. The
+    // process may still have finished, so check before uploading again.
+    const gatewayCode = /^(502|503|504)\b/.exec(snippet)?.[1] || (status !== null && [502, 503, 504].includes(status) ? String(status) : "");
+    if (gatewayCode) {
+      return {
+        ok: false,
+        message:
+          `No answer from the Boomi process (gateway ${gatewayCode}): it ran past the gateway's time limit or failed. ` +
+          "The file may still have arrived: check the record (Dynamics: its Timeline; Salesforce: Files) before uploading again. " +
+          "Boomi → Manage → Process Reporting shows this run and its error."
       };
     }
 
@@ -5558,14 +5578,80 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.textContent = text;
+    link.className = "guide-link";
     return link;
   }
 
-  // One numbered step: text parts and links.
+  // Copies text where the page runs: execCommand first, because the async
+  // clipboard API is usually denied inside the host's sandboxed frame.
+  async function copyText(text: string): Promise<boolean> {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position: fixed; top: 0; left: -9999px; opacity: 0;";
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    area.remove();
+    if (!copied && navigator.clipboard) {
+      copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
+    }
+    return copied;
+  }
+
+  // "Copy link" beside a guide link, for when the frame cannot open a new tab:
+  // the address can be pasted into any browser tab. It reads the link's href at
+  // click time, so links that follow a field copy their current address. If
+  // copying is refused too, the address is shown selected for Ctrl+C / Cmd+C.
+  function buildCopyLinkButton(link: HTMLAnchorElement, item: HTMLElement): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "action-btn action-btn--small";
+    button.style.cssText = "margin: 0 4px; padding: 1px 6px; font-size: 11px;";
+    button.textContent = "Copy link";
+    button.title = "Copy this address to paste it into another browser tab";
+    let shown: HTMLInputElement | null = null;
+    button.addEventListener("click", () => {
+      const href = link.href;
+      void copyText(href).then((copied) => {
+        if (copied) {
+          button.textContent = "Copied";
+          setTimeout(() => (button.textContent = "Copy link"), 1500);
+          return;
+        }
+        if (!shown) {
+          shown = document.createElement("input");
+          shown.type = "text";
+          shown.readOnly = true;
+          shown.style.cssText = "display: block; width: 100%; margin-top: 4px; padding: 4px 6px; font-size: 11px; box-sizing: border-box;";
+          shown.addEventListener("focus", () => shown?.select());
+          item.appendChild(shown);
+        }
+        shown.value = href;
+        shown.focus();
+        shown.select();
+        button.textContent = /Mac|iPhone|iPad/.test(navigator.userAgent) ? "Press Cmd+C" : "Press Ctrl+C";
+      });
+    });
+    return button;
+  }
+
+  // One numbered step: text parts and links. Every guide link gets a Copy link
+  // button after it.
   function guideStep(list: HTMLElement, ...parts: Array<string | HTMLElement>): void {
     const item = document.createElement("li");
     item.style.margin = "4px 0";
-    parts.forEach((part) => item.append(part));
+    parts.forEach((part) => {
+      item.append(part);
+      if (part instanceof HTMLAnchorElement && part.classList.contains("guide-link")) {
+        item.append(buildCopyLinkButton(part, item));
+      }
+    });
     list.appendChild(item);
   }
 
@@ -5582,6 +5668,72 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     list.style.cssText = "margin: 6px 0 2px; padding-left: 18px;";
     box.append(summary, list);
     return { box, list };
+  }
+
+  // Dataverse table name -> its Web API entity set (same rule as the upload
+  // script's entitySetOf) and the column holding a record's display name.
+  function dataverseEntitySet(entity: string): string {
+    if (entity.endsWith("y") && !entity.endsWith("ey")) return `${entity.slice(0, -1)}ies`;
+    if (entity.endsWith("s")) return `${entity}es`;
+    return `${entity}s`;
+  }
+  const DATAVERSE_NAME_COLUMNS: Record<string, string> = { account: "name", contact: "fullname", lead: "fullname", opportunity: "name" };
+
+  // Under a Dataverse upload test: how to find the GUID for the recordId
+  // field. With the connection's org URL the links open that environment's
+  // record list and a Web API list of IDs in the user's own browser (the page
+  // itself calls nothing in Microsoft). They follow the entity field.
+  function buildRecordIdHelp(orgUrl: string, entityInput?: HTMLInputElement): HTMLElement {
+    const { box, list } = buildGuideBox("How to find the Record ID", false);
+    const org = orgUrl.trim().replace(/\/+$/, "");
+    const entityOf = (): string => (entityInput?.value.trim().toLowerCase() || "account").replace(/[^a-z0-9_]/g, "") || "account";
+    const listLink = guideLink("#", "");
+    const apiLink = guideLink("#", "");
+    const idColumn = document.createElement("b");
+    const refresh = (): void => {
+      const entity = entityOf();
+      const columns = [DATAVERSE_NAME_COLUMNS[entity], `${entity}id`].filter(Boolean).join(",");
+      listLink.href = `${org}/main.aspx?pagetype=entitylist&etn=${encodeURIComponent(entity)}`;
+      listLink.textContent = `open the ${entity} list in Dynamics`;
+      apiLink.href = `${org}/api/data/v9.2/${dataverseEntitySet(entity)}?$select=${columns}&$top=10`;
+      apiLink.textContent = `list ${entity} IDs (Web API)`;
+      idColumn.textContent = `${entity}id`;
+    };
+    if (org) {
+      refresh();
+      entityInput?.addEventListener("input", refresh);
+      guideStep(
+        list,
+        listLink,
+        " → open one record → copy the value after id= in the address bar (e.g. 5f3c2a1e-8b4d-4e6f-9a10-1b2c3d4e5f60). " +
+          "If the address bar hides it, use Share → Copy link on the record."
+      );
+      guideStep(
+        list,
+        "Or ",
+        apiLink,
+        " while signed in to Dynamics in this browser: each ",
+        idColumn,
+        " value in the reply is a Record ID."
+      );
+    } else {
+      guideStep(
+        list,
+        "Open Dynamics 365 → open one record (e.g. Sales → Accounts → a customer) → copy the value after id= in the address bar " +
+          "(e.g. 5f3c2a1e-8b4d-4e6f-9a10-1b2c3d4e5f60). If the address bar hides it, use Share → Copy link on the record."
+      );
+      guideStep(
+        list,
+        "Or, signed in to Dynamics in this browser, open https://<org>.crm5.dynamics.com/api/data/v9.2/accounts?$select=name,accountid&$top=10: each accountid is a Record ID."
+      );
+    }
+    guideStep(
+      list,
+      "entity is that record's table: the etn= value in the same address (account, contact, lead…). " +
+        "It must match the Record ID, or Dynamics answers that the record does not exist."
+    );
+    guideStep(list, "After the upload, open the record → Timeline: the file is there as a note named after it.");
+    return box;
   }
 
   // For the connector fields of a Microsoft template or connection: get the
@@ -13201,6 +13353,9 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       inputs.set(name, input);
     });
     tester.appendChild(fieldsRow);
+    if (inputs.has("recordId")) {
+      tester.appendChild(buildRecordIdHelp("", inputs.get("entity")));
+    }
 
     const actions = document.createElement("div");
     actions.className = "api-url-test";
