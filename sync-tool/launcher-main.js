@@ -64,6 +64,29 @@ function profileById(id) {
   return profile;
 }
 
+// Local development only: who the messaging API reports as logged in, chosen
+// per profile so an admin can switch between a setup user and a normal user
+// without editing the settings file. Kept in launcher.json, never in .env,
+// so it is never part of a distribution or a Boomi build.
+const LOGIN_USER = /^[^\s@]+@[^\s@]+$/;
+const RECENT_LOGIN_USERS = 8;
+
+const loginUsers = () => readSettings().loginUsers || {};
+
+function loginChoice(id) {
+  const saved = loginUsers()[id] || {};
+  return {
+    chosen: typeof saved.chosen === "string" ? saved.chosen : "",
+    recent: (Array.isArray(saved.recent) ? saved.recent : []).filter((user) => typeof user === "string")
+  };
+}
+
+function saveLoginChoice(id, chosen) {
+  const { recent } = loginChoice(id);
+  const next = chosen ? [chosen, ...recent.filter((user) => user !== chosen)].slice(0, RECENT_LOGIN_USERS) : recent;
+  saveSettings({ loginUsers: { ...loginUsers(), [id]: { chosen, recent: next } } });
+}
+
 function currentVault() {
   const root = projectRoot();
   if (!root) {
@@ -143,16 +166,37 @@ const handlers = {
       projectRoot: projectRoot(),
       lastId: readSettings().lastId || "",
       themes: listThemes(projectRoot()),
-      profiles: profiles().map(({ envFile, folder, ...shown }) => ({ ...shown, run: active.status(shown.id) }))
+      profiles: profiles().map(({ envFile, folder, ...shown }) => ({ ...shown, login: loginChoice(shown.id), run: active.status(shown.id) }))
     };
   },
 
   async start({ id, skipProxy }) {
     const profile = profileById(id);
     saveSettings({ lastId: id });
-    const result = await currentRunner().start(profile, { skipProxy: Boolean(skipProxy) });
+    const result = await currentRunner().start(profile, { skipProxy: Boolean(skipProxy), loginUser: loginChoice(id).chosen });
     if (result.state === "running") {
       openUi(profile, result.url);
+    }
+    return result;
+  },
+
+  // user "" goes back to the settings file's BOOMI_VALIDATE_USER_ID. A running
+  // profile restarts only its messaging API, then its window reloads.
+  async "set-login-user"({ id, user }) {
+    const profile = profileById(id);
+    const chosen = String(user || "").trim();
+    if (chosen && !LOGIN_USER.test(chosen)) {
+      throw new Error("Enter an email address, or a device user like name@<account ID>.ABC123.");
+    }
+    saveLoginChoice(id, chosen === profile.user ? "" : chosen);
+    const runner = currentRunner();
+    if (runner.status(id).state !== "running") {
+      return runner.status(id);
+    }
+    const result = await runner.switchUser(id, chosen || profile.user);
+    const win = uiWindows.get(id);
+    if (result.state === "running" && win && !win.isDestroyed()) {
+      win.webContents.reloadIgnoringCache();
     }
     return result;
   },

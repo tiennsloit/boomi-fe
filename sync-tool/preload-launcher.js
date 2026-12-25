@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld("launcher", {
   prepareDistribution: call("prepare-distribution"),
   openSync: call("open-sync"),
   setTheme: call("set-theme"),
+  setLoginUser: call("set-login-user"),
   accountForm: call("account-form"),
   accountCheck: call("account-check"),
   accountSave: call("account-save"),

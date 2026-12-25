@@ -32,6 +32,7 @@
     header button { background: transparent; border-color: rgba(255,255,255,.6); white-space: nowrap; }
     button:disabled { opacity: .5; cursor: default; }
     label { font-size: 12px; color: #5b6b7a; display: inline-flex; gap: 4px; align-items: center; }
+    label input[type="text"] { padding: 4px 8px; border: 1px solid #c5ced6; border-radius: 4px; font: inherit; }
     select { padding: 5px 6px; border: 1px solid #c5ced6; border-radius: 4px; font: inherit; background: #fff; }
     .pill { display: inline-block; padding: 1px 9px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
     .running { background: #e6f4ea; color: #1e7e34; }
@@ -95,6 +96,7 @@
   const tokenViews = new Map(); // profile id -> what the "saved tokens" panel shows
   let redraw = 0;
   let themes = [];
+  const typedUsers = new Map(); // profile id -> login user being typed, kept across redraws
 
   const element = (tag, props = {}, ...children) => {
     const node = Object.assign(document.createElement(tag), props);
@@ -176,6 +178,64 @@
     return panel;
   }
 
+  // Local development only: who the messaging API reports as logged in. Type
+  // any user, or pick one of the suggestions (the settings file's user, the
+  // setup users, recent ones). A running customer restarts only its messaging
+  // API and reloads its window.
+  function loginUserPicker(profile) {
+    const { run, login } = profile;
+    const current = run.loginUser || login.chosen || profile.user;
+    const listId = `login-users-${profile.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+    const suggestions = element("datalist", { id: listId });
+    const seen = new Set();
+    const suggest = (user, note) => {
+      if (!user || seen.has(user)) return;
+      seen.add(user);
+      suggestions.append(element("option", { value: user, label: note || "" }));
+    };
+    suggest(profile.user, "settings file");
+    for (const { user, role } of profile.setupUsers) suggest(user, `admin: ${role}`);
+    for (const user of login.recent) suggest(user);
+
+    const input = element("input", {
+      type: "text",
+      value: typedUsers.has(profile.id) ? typedUsers.get(profile.id) : current,
+      placeholder: profile.user || "name@company.com or name@<account ID>.ABC123",
+      size: 34,
+      disabled: run.state === "starting",
+      spellcheck: false,
+      title: "Who the local messaging API says is logged in (development only; the settings file is not changed). Type a user or pick a suggestion. Empty = the settings file's user."
+    });
+    input.setAttribute("list", listId);
+    input.oninput = () => typedUsers.set(profile.id, input.value);
+    const apply = act(async () => {
+      const user = input.value.trim();
+      typedUsers.delete(profile.id);
+      const result = await window.launcher.setLoginUser({ id: profile.id, user });
+      if (result && result.state === "running") showNote(`Signed in as ${result.loginUser}.`);
+    });
+    input.onkeydown = (event) => {
+      if (event.key === "Enter") apply();
+      if (event.key === "Escape") {
+        typedUsers.delete(profile.id);
+        redraw += 1;
+        refresh();
+      }
+    };
+    // Picking a suggestion applies it at once; typing waits for Enter or Use.
+    input.addEventListener("change", () => seen.has(input.value.trim()) && input.value.trim() !== current && apply());
+    if (typedUsers.has(profile.id) && document.activeElement?.dataset?.loginFor === profile.id) {
+      setTimeout(() => {
+        if (!input.isConnected) return;
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }, 0);
+    }
+    input.dataset.loginFor = profile.id;
+    const use = element("button", { textContent: "Use", className: "secondary", disabled: run.state === "starting", onclick: apply });
+    return element("label", {}, "Log in as", input, suggestions, use);
+  }
+
   function card(profile, lastId) {
     const { run } = profile;
     const live = run.state === "running" || run.state === "starting";
@@ -186,7 +246,7 @@
     add(profile.kind === "env" ? "Settings file" : "Folder", profile.location);
     add("Master account", profile.account);
     add("Master user", profile.masterUser);
-    add("Signs in as", profile.user);
+    add("Signs in as", run.loginUser || profile.login.chosen || profile.user);
     if (profile.theme === "own") add("Theme", "its own (index.css in the folder)");
     add("Address", run.url);
     if (run.url && profile.uiPort && run.uiPort !== profile.uiPort) {
@@ -248,6 +308,7 @@
       pick.onchange = act(() => window.launcher.setTheme({ id: profile.id, theme: pick.value }));
       actions.append(element("label", {}, "Theme", pick));
     }
+    actions.append(loginUserPicker(profile));
     if (profile.proxy && !live) {
       const box = element("input", { type: "checkbox", checked: skipProxy.has(profile.id) });
       box.onchange = () => (box.checked ? skipProxy.add(profile.id) : skipProxy.delete(profile.id));

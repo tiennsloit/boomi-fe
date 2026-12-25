@@ -106,3 +106,34 @@ test("a customer folder runs its own code on the chosen ports", async () => {
     runner.stopAll();
   }
 });
+
+test("the login user is chosen at start and switched by restarting only the API", async () => {
+  const root = project();
+  const api = 'require("node:http").createServer((q, r) => r.end(process.env.BOOMI_VALIDATE_USER_ID)).listen(Number(process.env.MESSAGING_API_PORT));\n';
+  const ui = `require("node:http").createServer((q, r) => r.end(String(process.pid))).listen(Number(process.env.WEB_DEV_PORT));\n`;
+  write(root, {
+    ".env.acme": "VITE_BOOMI_MASTER_ACCOUNT_ID=acme-acct\nBOOMI_VALIDATE_USER_ID=user@acme-AB12CD.ABC123\nVITE_PRODUCTION_SETUP_USER_EMAIL=admin@setup.example\n",
+    "server/server.js": api,
+    "server/node_modules/.keep": "",
+    "frontend/node_modules/vite/bin/vite.js": ui
+  });
+  const runner = createRunner({ root, timeoutMs: 15000 });
+  const acme = listProfiles(root).find((p) => p.name === "acme");
+  assert.deepEqual(acme.setupUsers, [{ user: "admin@setup.example", role: "sets up Test and Production" }]);
+  const apiUser = async (run) => (await fetch(`http://localhost:${run.apiPort}/`)).text();
+  try {
+    const started = await runner.start(acme, { loginUser: "admin@setup.example" });
+    assert.equal(started.state, "running", started.error);
+    assert.equal(await apiUser(started), "admin@setup.example");
+    const uiPid = await (await fetch(started.url)).text();
+
+    const switched = await runner.switchUser(acme.id, "user@acme-AB12CD.ABC123");
+    assert.equal(switched.state, "running", switched.error);
+    assert.equal(switched.loginUser, "user@acme-AB12CD.ABC123");
+    assert.equal(switched.apiPort, started.apiPort);
+    assert.equal(await apiUser(switched), "user@acme-AB12CD.ABC123");
+    assert.equal(await (await fetch(switched.url)).text(), uiPid, "the UI dev server keeps running");
+  } finally {
+    runner.stopAll();
+  }
+});
