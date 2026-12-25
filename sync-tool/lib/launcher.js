@@ -49,6 +49,11 @@ function summary(values) {
     account: values.VITE_BOOMI_MASTER_ACCOUNT_ID || "",
     masterUser: String(values.VITE_BOOMI_MASTER_USER_EMAIL || "").replace(/^BOOMI_TOKEN\./, ""),
     user: values.BOOMI_VALIDATE_USER_ID || "",
+    // The two users the UI lets set up environments (see .env.example).
+    setupUsers: [
+      { user: String(values.VITE_PRODUCTION_SETUP_USER_EMAIL || "").trim(), role: "sets up Test and Production" },
+      { user: String(values.VITE_TEST_ONLY_SETUP_USER_EMAIL || "").trim(), role: "sets up Test only" }
+    ].filter((entry) => entry.user),
     customerAccount: accountIdFrom(values.BOOMI_VALIDATE_USER_ID),
     uiPort: Number(values.WEB_DEV_PORT) || 0,
     apiPort: Number(values.MESSAGING_API_PORT) || 0,
@@ -206,7 +211,8 @@ function createRunner({ root, timeoutMs = 60000 } = {}) {
     error: run.error,
     url: run.state === "running" ? run.url : "",
     uiPort: run.uiPort,
-    apiPort: run.apiPort
+    apiPort: run.apiPort,
+    loginUser: run.loginUser || ""
   });
 
   function launch(run, name, command, args, { cwd, env, shell = false }) {
@@ -220,7 +226,7 @@ function createRunner({ root, timeoutMs = 60000 } = {}) {
     child.stderr.on("data", collect);
     const gone = (code) => {
       handle.exited = code === null ? "stopped" : code;
-      if (run.state === "running") {
+      if (run.state === "running" && !handle.replaced) {
         fail(run, `${name} stopped: ${handle.output.slice(-3).join(" / ").slice(0, 600) || `exit ${handle.exited}`}`);
       }
     };
@@ -313,21 +319,65 @@ function createRunner({ root, timeoutMs = 60000 } = {}) {
       env = profileEnv(root, profile.location, { apiPort: run.apiPort, uiPort: run.uiPort, skipProxy: options.skipProxy });
     }
     const node = nodeCommand();
-    // Trust the OS certificate store too (TLS-inspecting corporate proxies).
-    const caArgs = process.allowedNodeEnvironmentFlags.has("--use-system-ca") && !node.env.ELECTRON_RUN_AS_NODE ? ["--use-system-ca"] : [];
+    run.apiDir = apiDir;
+    run.apiEnv = { ...node.env, ...env };
 
     run.phase = "Starting the messaging API…";
-    const api = launch(run, "messaging API", node.command, [...caArgs, path.join(apiDir, "server.js")], { cwd: apiDir, env: { ...node.env, ...env } });
-    await waitFor(run, "The messaging API", () => portBusy(run.apiPort), api);
+    await startApi(run, options.loginUser);
 
     run.phase = "Starting the UI…";
     const vite = path.join(uiDir, "node_modules", "vite", "bin", "vite.js");
     if (!fs.existsSync(vite)) {
       throw new Error(`Vite is not installed in ${uiDir}; run npm install there.`);
     }
-    const ui = launch(run, "UI dev server", node.command, [vite], { cwd: uiDir, env: { ...node.env, ...env } });
+    const ui = launch(run, "UI dev server", node.command, [vite], { cwd: uiDir, env: run.apiEnv });
     run.url = `http://localhost:${run.uiPort}/`;
     await waitFor(run, "The UI dev server", () => httpAnswers(run.url), ui);
+  }
+
+  // The messaging API reports BOOMI_VALIDATE_USER_ID as the logged-in user, and
+  // the passed environment wins over its .env (dotenv does not override), so a
+  // login user chosen here needs no change to the settings file. Only the API
+  // reads it: switching user restarts the API alone, never Vite.
+  async function startApi(run, loginUser) {
+    const node = nodeCommand();
+    // Trust the OS certificate store too (TLS-inspecting corporate proxies).
+    const caArgs = process.allowedNodeEnvironmentFlags.has("--use-system-ca") && !node.env.ELECTRON_RUN_AS_NODE ? ["--use-system-ca"] : [];
+    const env = loginUser ? { ...run.apiEnv, BOOMI_VALIDATE_USER_ID: loginUser } : run.apiEnv;
+    run.api = launch(run, "messaging API", node.command, [...caArgs, path.join(run.apiDir, "server.js")], { cwd: run.apiDir, env });
+    await waitFor(run, "The messaging API", () => portBusy(run.apiPort), run.api);
+    run.loginUser = env.BOOMI_VALIDATE_USER_ID || "";
+  }
+
+  async function switchUser(id, loginUser) {
+    const run = runs.get(id);
+    if (!run || run.state !== "running" || !run.api) {
+      throw new Error("It is not running.");
+    }
+    const old = run.api;
+    old.replaced = true;
+    run.state = "starting";
+    run.phase = `Signing in as ${loginUser}…`;
+    try {
+      if (old.exited === null) {
+        const exited = new Promise((resolve) => old.child.once("exit", resolve));
+        old.child.kill();
+        await exited;
+      }
+      // The old API must have let go of the port before the new one is awaited.
+      const freed = Date.now();
+      while ((await portBusy(run.apiPort)) && Date.now() - freed < 5000) {
+        await wait(100);
+      }
+      await startApi(run, loginUser);
+      run.state = "running";
+      run.phase = "";
+    } catch (error) {
+      if (run.state === "starting") {
+        fail(run, error.message || String(error));
+      }
+    }
+    return view(run);
   }
 
   // One start at a time, so two profiles never pick the same free port.
@@ -370,6 +420,7 @@ function createRunner({ root, timeoutMs = 60000 } = {}) {
   return {
     start,
     stop,
+    switchUser,
     stopAll: () => [...runs.keys()].forEach(stop),
     status: (id) => (runs.has(id) ? view(runs.get(id)) : { state: "stopped", phase: "", error: "", url: "", uiPort: 0, apiPort: 0 })
   };

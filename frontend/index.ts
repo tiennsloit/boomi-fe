@@ -304,6 +304,7 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
   // The account a setup user chose to manage, kept for the browser session
   // (gone when the browser closes) so a reload keeps managing it.
   const MANAGED_ACCOUNT_STORAGE_KEY = "sdca.managedAccountId";
+  const ACTING_USER_STORAGE_KEY = "sdca.actingUser";
 
   const OAUTH_TOKEN_STORAGE_KEY = "sdca.oauthLoginTokens";
 
@@ -373,6 +374,53 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
     }
   }
 
+  // Switch user: the Shared Web Server user a setup user works as in the
+  // account they manage (its connections and token), instead of as
+  // administrator with no user. Kept with the setup user's own email and the
+  // account, so it never follows another login or account. The setup user's
+  // own email still decides what they may do.
+  function readActingUser(): string {
+    try {
+      const stored = JSON.parse(window.sessionStorage.getItem(ACTING_USER_STORAGE_KEY) || "null") as {
+        mail?: string;
+        accountId?: string;
+        user?: string;
+      } | null;
+      return stored && stored.mail === getLoggedInMail() && stored.accountId === readManagedAccountId() && stored.user
+        ? stored.user
+        : "";
+    } catch (_error) {
+      return "";
+    }
+  }
+
+  function writeActingUser(user: string, accountId: string = readManagedAccountId()): void {
+    try {
+      if (user && accountId) {
+        window.sessionStorage.setItem(ACTING_USER_STORAGE_KEY, JSON.stringify({ mail: getLoggedInMail(), accountId, user }));
+      } else {
+        window.sessionStorage.removeItem(ACTING_USER_STORAGE_KEY);
+      }
+    } catch (_error) {
+      // Storage unavailable: the user is simply not remembered on reload.
+    }
+  }
+
+  // "Administrator (no user)" plus the given users, the chosen one selected.
+  function buildActingUserSelect(users: string[], chosen: string): HTMLSelectElement {
+    const selectEl = document.createElement("select");
+    const add = (value: string, text: string) => {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      option.selected = value === chosen;
+      selectEl.appendChild(option);
+    };
+    add("", "Administrator (no user)");
+    users.forEach((user) => add(user, user));
+    return selectEl;
+  }
+
   // Shows which account is being managed, with a way back to the setup form.
   function renderManagedAccountBadge(): void {
     const helloArea = loggedInUserEl ? loggedInUserEl.parentElement : null;
@@ -386,16 +434,69 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
       badgeEl.style.marginLeft = "12px";
       helloArea.appendChild(badgeEl);
     }
-    badgeEl.textContent = `Managing account ${getBoomiAccountId()} — `;
-    const switchEl = document.createElement("a");
-    switchEl.href = "#";
-    switchEl.textContent = "Switch account";
-    switchEl.addEventListener("click", (event) => {
-      event.preventDefault();
-      writeManagedAccountId("");
-      window.location.reload();
+    badgeEl.innerHTML = "";
+    const actingUser = currentBoomiUsername && readActingUser() ? currentBoomiUsername : "";
+    // "Hello, <user>" names who the app works as; the setup user's own login
+    // (which still decides what they may do) moves into the badge.
+    if (loggedInUserEl && currentUser) {
+      const ownName = (currentUser.firstName || currentUser.id || currentUser.mail || "") as string;
+      loggedInUserEl.textContent = actingUser || ownName;
+    }
+    badgeEl.appendChild(
+      document.createTextNode(
+        actingUser
+          ? `(switched by ${getLoggedInMail()}) · Managing account ${getBoomiAccountId()} — `
+          : `Managing account ${getBoomiAccountId()} as administrator — `
+      )
+    );
+
+    const link = (text: string, onClick: () => void) => {
+      const linkEl = document.createElement("a");
+      linkEl.href = "#";
+      linkEl.textContent = text;
+      linkEl.addEventListener("click", (event) => {
+        event.preventDefault();
+        onClick();
+      });
+      return linkEl;
+    };
+
+    const switchUserEl = link("Switch user", () => {
+      if (badgeEl?.querySelector("select")) {
+        return;
+      }
+      switchUserEl.textContent = "Loading users...";
+      void (async () => {
+        // Saved in the master account, plus the runtime's own users, so an
+        // account set up before users were saved still lists them.
+        let saved: string[] = [];
+        try {
+          saved = await listMasterAccountUsers(getBoomiAccountId());
+        } catch (error: unknown) {
+          logError("switch-user.master_users_failed", { message: describeBoomiError(error) });
+        }
+        const live = sharedWebServerXmlCache
+          ? getSharedWebServerUserElements(parseXmlDocument(sharedWebServerXmlCache)).map((el) => el.getAttribute("username") || "")
+          : [];
+        const users = [...saved, ...live].filter((user, index, all) => !!user && all.indexOf(user) === index);
+        const selectEl = buildActingUserSelect(users, actingUser);
+        selectEl.addEventListener("change", () => {
+          writeActingUser(selectEl.value);
+          window.location.reload();
+        });
+        switchUserEl.replaceWith(selectEl);
+        selectEl.focus();
+      })();
     });
-    badgeEl.appendChild(switchEl);
+    badgeEl.appendChild(switchUserEl);
+    badgeEl.appendChild(document.createTextNode(" · "));
+    badgeEl.appendChild(
+      link("Switch account", () => {
+        writeActingUser("");
+        writeManagedAccountId("");
+        window.location.reload();
+      })
+    );
   }
 
   // The account id is everything after the "@" of the logged-in user's mail:
@@ -3220,6 +3321,26 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
         username: currentBoomiUsername
       });
       setProviderPlaceholder("No providers", message, true);
+      if (currentBoomiUsername && providerMessage) {
+        // The token is made here too, not only on the User Password tab; a
+        // successful reset reloads the providers, which replaces this message.
+        const generateBtn = document.createElement("a");
+        generateBtn.href = "#";
+        generateBtn.className = "action-btn action-btn--primary";
+        generateBtn.style.marginLeft = "8px";
+        generateBtn.textContent = "Generate token";
+        const username = currentBoomiUsername;
+        generateBtn.addEventListener("click", (event) => {
+          event.preventDefault();
+          setProviderMessage(`Generating a token for "${username}"...`);
+          void handleResetToken().then((problem) => {
+            if (problem) {
+              setProviderMessage(`Could not generate a token for "${username}": ${problem}`, true);
+            }
+          });
+        });
+        providerMessage.appendChild(generateBtn);
+      }
       return;
     }
 
@@ -3455,8 +3576,8 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
   // "TEST-acme-ABC123-<token>", so each environment keeps its own token.
   // Without a classification this is the legacy "<accountId>-" prefix that
   // records saved before the environment was added still carry.
-  function getMasterFolderPrefix(classification?: string): string {
-    return classification ? `${classification}-${getBoomiAccountId()}-` : `${getBoomiAccountId()}-`;
+  function getMasterFolderPrefix(classification?: string, accountId: string = getBoomiAccountId()): string {
+    return classification ? `${classification}-${accountId}-` : `${accountId}-`;
   }
 
   function buildMasterFolderRequest(path: "query" | "create", body: unknown): BoomiSendRequest {
@@ -3566,16 +3687,24 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
   // With a classification, only that environment's record matches. Without
   // one (login, before any environment is known) the first record found is
   // used — Test, then Production, then a legacy "<accountId>-<apiToken>" one.
-  async function findMasterAccountRecord(classification?: string): Promise<MasterAccountRecord | null> {
+  // accountId: another account than the current one, for the setup user's
+  // form to look a typed Account Id up before it is searched.
+  async function findMasterAccountRecord(
+    classification?: string,
+    accountId: string = getBoomiAccountId()
+  ): Promise<MasterAccountRecord | null> {
     const prefixes = classification
-      ? [getMasterFolderPrefix(classification)]
-      : [...ENVIRONMENT_TYPES.map((type) => getMasterFolderPrefix(type.classification)), getMasterFolderPrefix()];
+      ? [getMasterFolderPrefix(classification, accountId)]
+      : [
+          ...ENVIRONMENT_TYPES.map((type) => getMasterFolderPrefix(type.classification, accountId)),
+          getMasterFolderPrefix(undefined, accountId)
+        ];
     const roots = await queryMasterFolders("master-root", {
       operator: "EQUALS",
       property: "name",
       argument: [MASTER_CUSTOMER_ACCOUNTS_FOLDER]
     });
-    const accountFolderId = roots[0] ? await queryMasterChildFolder(getBoomiAccountId(), roots[0].id, "master-account") : null;
+    const accountFolderId = roots[0] ? await queryMasterChildFolder(accountId, roots[0].id, "master-account") : null;
     if (!accountFolderId) {
       return null;
     }
@@ -3662,6 +3791,53 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
     const folderId = await ensureMasterFolder(`${getMasterFolderPrefix(classification)}${storedToken}`, accountFolderId, "master-folder");
     await ensureMasterFolder(adminEmail.replace(/^BOOMI_TOKEN\./, ""), folderId, "master-email-folder");
     logInfo("account-setup.master_record_saved", { masterAccountId: BOOMI_MASTER_ACCOUNT_ID, folderId });
+  }
+
+  // The Shared Web Server users of an account's runtimes, kept beside its
+  // environment records so the setup users can list and switch to them from
+  // the master account alone, without querying each customer account:
+  //   Customer Accounts/<accountId>/Users/<user id>
+  // Only user ids, never tokens. Existing folders are reused.
+  const MASTER_USERS_FOLDER = "Users";
+
+  async function saveMasterAccountUsers(users: string[]): Promise<void> {
+    const ids = users.map((user) => user.trim()).filter((user, index, all) => !!user && all.indexOf(user) === index);
+    if (!ids.length) {
+      return;
+    }
+    try {
+      const rootId = await ensureMasterFolder(MASTER_CUSTOMER_ACCOUNTS_FOLDER, "", "master-root");
+      const accountFolderId = await ensureMasterFolder(getBoomiAccountId(), rootId, "master-account");
+      const usersFolderId = await ensureMasterFolder(MASTER_USERS_FOLDER, accountFolderId, "master-users");
+      for (const id of ids) {
+        await ensureMasterFolder(id, usersFolderId, "master-user");
+      }
+      logInfo("account-setup.master_users_saved", { accountId: getBoomiAccountId(), users: ids });
+    } catch (error: unknown) {
+      // The account itself is set up; only the user list for Switch user is
+      // missing, and the runtime's own users are still offered there.
+      logError("account-setup.master_users_failed", { message: describeBoomiError(error) });
+    }
+  }
+
+  // accountFolderId: the account's folder under "Customer Accounts", when the
+  // caller has it already (Manage Accounts lists them).
+  async function listMasterAccountUsers(accountId: string, accountFolderId?: string): Promise<string[]> {
+    let folderId = accountFolderId || null;
+    if (!folderId) {
+      const roots = await queryMasterFolders("master-root", {
+        operator: "EQUALS",
+        property: "name",
+        argument: [MASTER_CUSTOMER_ACCOUNTS_FOLDER]
+      });
+      folderId = roots[0] ? await queryMasterChildFolder(accountId, roots[0].id, "master-account") : null;
+    }
+    const usersFolderId = folderId ? await queryMasterChildFolder(MASTER_USERS_FOLDER, folderId, "master-users") : null;
+    if (!usersFolderId) {
+      return [];
+    }
+    const users = await queryMasterFolders("master-user", { operator: "EQUALS", property: "parentId", argument: [usersFolderId] });
+    return users.map((user) => user.name).sort((a, b) => a.localeCompare(b));
   }
 
   function buildBoomiJsonRequest(path: string, body: unknown): BoomiSendRequest {
@@ -3967,7 +4143,7 @@ import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
       <p class="account-setup__intro">
         ${
           askAccountId
-            ? "Enter the Account Id, admin email and API token of the Boomi account, then search for its environment. Leave the admin email and API token empty to use the saved setup."
+            ? "Enter the Account Id, admin email and API token of the Boomi account, then search for its environment. Leaving the Account Id fills in its saved admin email; leave the API token empty to use the saved one."
             : 'No Test or Production environment was found for your Boomi account <strong class="js-account-id"></strong>. Enter an API token from <strong>this account</strong> to create them.'
         }
       </p>
@@ -4009,6 +4185,7 @@ ${
     if (accountIdInput && askAccountId) {
       showAccountId("entered above");
       accountIdInput.addEventListener("input", () => showAccountId(accountIdInput.value.trim() || "entered above"));
+      accountIdInput.addEventListener("change", () => fillSavedSetup(formEl, accountIdInput.value.trim()));
     } else {
       if (accountIdInput) {
         accountIdInput.value = getBoomiAccountId();
@@ -4036,6 +4213,72 @@ ${
       event.preventDefault();
       handleAccountSetupSearch(formEl, onReady);
     });
+  }
+
+  // "abcd••••••wxyz": enough to recognise a token, not enough to use it.
+  function maskSecret(secret: string): string {
+    const visible = secret.length >= 12 ? 4 : secret.length >= 6 ? 2 : 0;
+    return visible ? `${secret.slice(0, visible)}••••••${secret.slice(-visible)}` : "••••••";
+  }
+
+  // When the setup user leaves the Account Id field, the account's saved
+  // setup (master account record) fills in the admin email and shows the
+  // token masked, so re-creating a customer's environment or runtime needs
+  // no hunting for them: Search with the token left empty uses the saved one,
+  // and typing a token and email uses those instead.
+  let savedSetupLookup = 0;
+  function fillSavedSetup(formEl: HTMLElement, accountId: string): void {
+    const tokenInput = formEl.querySelector<HTMLInputElement>(".js-token-input");
+    const emailInput = formEl.querySelector<HTMLInputElement>(".js-email-input");
+    const messageEl = formEl.querySelector<HTMLElement>("#account-setup-message");
+    if (!tokenInput || !emailInput) {
+      return;
+    }
+    const lookup = (savedSetupLookup += 1);
+    const showMessage = (message: string, isError?: boolean) => {
+      if (messageEl) {
+        messageEl.textContent = message;
+        messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+      }
+    };
+    // An email this lookup filled for a previous Account Id is not the user's.
+    if (emailInput.dataset.savedFill && emailInput.value === emailInput.dataset.savedFill) {
+      emailInput.value = "";
+    }
+    delete emailInput.dataset.savedFill;
+    tokenInput.placeholder = "";
+    if (!ACCOUNT_ID_PATTERN.test(accountId)) {
+      showMessage("");
+      return;
+    }
+
+    showMessage(`Looking for the saved setup of ${accountId}...`);
+    void (async () => {
+      try {
+        const record = await findMasterAccountRecord(undefined, accountId);
+        if (lookup !== savedSetupLookup) {
+          return;
+        }
+        if (!record) {
+          showMessage(`No saved setup for ${accountId}. Enter the admin email and API token.`);
+          return;
+        }
+        const email = record.adminEmail.replace(/^BOOMI_TOKEN\./, "");
+        if (!emailInput.value.trim()) {
+          emailInput.value = email;
+          emailInput.dataset.savedFill = email;
+        }
+        tokenInput.placeholder = `Saved: ${maskSecret(record.apiToken)} (leave empty to use it)`;
+        logInfo("account-setup.saved_setup_found", { accountId, adminEmail: email });
+        showMessage(`Saved setup found for ${accountId} (admin ${email}). Press Search to use it, or enter another admin email and API token.`);
+      } catch (error: unknown) {
+        if (lookup !== savedSetupLookup) {
+          return;
+        }
+        logError("account-setup.saved_setup_lookup_failed", { accountId, message: describeBoomiError(error) });
+        showMessage(`Could not read the saved setup of ${accountId}: ${describeBoomiError(error)}`, true);
+      }
+    })();
   }
 
   // Environment, runtime and Shared Web Server details — shown after account
@@ -4161,7 +4404,24 @@ ${
           listEl.appendChild(dt);
           listEl.appendChild(dd);
         });
+        const users = await listMasterAccountUsers(account.name, account.id);
+        const usersDt = document.createElement("dt");
+        usersDt.textContent = "Users";
+        const usersDd = document.createElement("dd");
+        usersDd.textContent = users.length ? users.join(", ") : "None saved yet";
+        listEl.appendChild(usersDt);
+        listEl.appendChild(usersDd);
         resultsEl.appendChild(listEl);
+
+        const asSelect = buildActingUserSelect(users, "");
+        const asRow = document.createElement("div");
+        asRow.className = "form-row";
+        const asLabel = document.createElement("label");
+        asLabel.textContent = "Manage as";
+        asRow.appendChild(asLabel);
+        asRow.appendChild(asSelect);
+        resultsEl.appendChild(asRow);
+
         const manageAccountBtn = document.createElement("a");
         manageAccountBtn.href = "#";
         manageAccountBtn.className = "action-btn action-btn--primary";
@@ -4169,6 +4429,7 @@ ${
         manageAccountBtn.addEventListener("click", (event) => {
           event.preventDefault();
           writeManagedAccountId(account.name);
+          writeActingUser(asSelect.value, account.name);
           window.location.reload();
         });
         resultsEl.appendChild(manageAccountBtn);
@@ -4234,6 +4495,7 @@ ${indent}  <input type="password" class="js-token-input" autocomplete="off" />
 ${indent}  <p class="account-setup__help">
 ${indent}    A platform API token created in account <strong class="js-account-id"></strong>
 ${indent}    (Settings → Account Information and Setup → API Tokens).
+${indent}    Leave it empty to use the token saved when the account was first set up.
 ${indent}  </p>
 ${indent}</div>
 ${indent}<div class="form-row">
@@ -4438,7 +4700,8 @@ ${indent}</div>`;
     formEl.innerHTML = `
       <p class="account-setup__intro">
         Enter an admin email and API token for account <strong class="js-account-id"></strong>
-        to create the ${label} environment and runtime.
+        to create the ${label} environment and runtime, or leave the API token
+        empty to use the one saved when the account was set up.
       </p>
 ${buildAccountCredentialFieldsHtml("      ")}
       <div class="form-actions">
@@ -4473,31 +4736,50 @@ ${buildAccountCredentialFieldsHtml("      ")}
 
     confirmBtn?.addEventListener("click", (event) => {
       event.preventDefault();
-      const apiToken = formEl.querySelector<HTMLInputElement>(".js-token-input")?.value.trim() || "";
-      const adminEmail = formEl.querySelector<HTMLInputElement>(".js-email-input")?.value.trim() || "";
-      if (!apiToken || !adminEmail) {
-        showMessage("Enter both the admin email and the API token.", true);
+      if (environmentsTabBusy) {
         return;
       }
-      const denial = getAccountSetupDenial(classification, adminEmail);
-      if (denial) {
-        logError("environments.create_not_permitted", { accountId: getBoomiAccountId(), classification });
-        showMessage(denial, true);
-        return;
-      }
+      const typedToken = formEl.querySelector<HTMLInputElement>(".js-token-input")?.value.trim() || "";
+      const typedEmail = formEl.querySelector<HTMLInputElement>(".js-email-input")?.value.trim() || "";
 
       setEnvironmentsTabBusy(true);
-      showMessage(`Creating ${label} environment and runtime...`);
       confirmBtn.style.pointerEvents = "none";
       confirmBtn.style.opacity = "0.6";
       cancelBtn?.setAttribute("style", "pointer-events:none;opacity:0.6");
+      const enableButtons = () => {
+        confirmBtn.style.pointerEvents = "auto";
+        confirmBtn.style.opacity = "1";
+        cancelBtn?.removeAttribute("style");
+      };
 
       const previousAuthHeader = currentBoomiAuthHeader;
-      currentBoomiAuthHeader = buildAccountAuthHeader(adminEmail, apiToken);
 
       void (async () => {
         try {
+          if (!typedToken && !typedEmail) {
+            showMessage("Reading the saved setup...");
+          }
+          const credentials = await resolveSetupCredentials(typedToken, typedEmail);
+          if (typeof credentials === "string") {
+            showMessage(credentials, true);
+            enableButtons();
+            setEnvironmentsTabBusy(false);
+            return;
+          }
+          const { apiToken, adminEmail } = credentials;
+          const denial = getAccountSetupDenial(classification, adminEmail);
+          if (denial) {
+            logError("environments.create_not_permitted", { accountId: getBoomiAccountId(), classification });
+            showMessage(denial, true);
+            enableButtons();
+            setEnvironmentsTabBusy(false);
+            return;
+          }
+
+          showMessage(`Creating ${label} environment and runtime...`);
+          currentBoomiAuthHeader = buildAccountAuthHeader(adminEmail, apiToken);
           const result = await provisionAccount(classification);
+          await saveMasterAccountUsers(result.sharedWebServer.users);
           await saveMasterAccountRecordIfMissing(apiToken, adminEmail, result.environment.classification || classification);
           logInfo("environments.created", { classification, environment: result.environment, runtime: result.runtime });
           formEl.remove();
@@ -4508,13 +4790,38 @@ ${buildAccountCredentialFieldsHtml("      ")}
           currentBoomiAuthHeader = previousAuthHeader;
           logError("environments.create_failed", { classification, message: describeBoomiError(error) });
           showMessage(`Failed to create ${label}: ${describeBoomiError(error)}`, true);
-          confirmBtn.style.pointerEvents = "auto";
-          confirmBtn.style.opacity = "1";
-          cancelBtn?.removeAttribute("style");
+          enableButtons();
         }
         setEnvironmentsTabBusy(false);
       })();
     });
+  }
+
+  // An empty API token means "use the saved setup": the token and admin email
+  // kept in the master account record since this account was first set up, so
+  // re-creating a deleted runtime or adding Production needs no typing. The
+  // admin email may be empty or the saved one (the Account Id lookup fills it).
+  // Only a brand-new account has to be given a token (Boomi has no API that
+  // makes one). Returns the credentials, or the message to show.
+  async function resolveSetupCredentials(
+    apiToken: string,
+    adminEmail: string
+  ): Promise<{ apiToken: string; adminEmail: string } | string> {
+    if (apiToken) {
+      return adminEmail.includes("@") ? { apiToken, adminEmail } : "Enter the admin email that goes with the API token.";
+    }
+    const record = await findMasterAccountRecord();
+    if (!record) {
+      return `No saved setup for account ${getBoomiAccountId()}. Enter the admin email and API token.`;
+    }
+    // The email the Account Id lookup filled in, or none, means the saved
+    // setup; another email needs its own token.
+    const bare = (mail: string) => mail.replace(/^BOOMI_TOKEN\./, "").trim().toLowerCase();
+    if (adminEmail && bare(adminEmail) !== bare(record.adminEmail)) {
+      return `The saved setup is for ${record.adminEmail}. Enter the API token of ${adminEmail}, or clear the admin email to use the saved one.`;
+    }
+    logInfo("account-setup.saved_credentials_used", { accountId: getBoomiAccountId(), adminEmail: record.adminEmail });
+    return { apiToken: record.apiToken, adminEmail: record.adminEmail };
   }
 
   // The create-credentials form can run against an account that already has a
@@ -4606,7 +4913,7 @@ ${buildAccountCredentialFieldsHtml("      ")}
     }
 
     const apiToken = formEl.querySelector<HTMLInputElement>(".js-token-input")?.value.trim() || "";
-    const adminEmail = formEl.querySelector<HTMLInputElement>(".js-email-input")?.value.trim() || "";
+    const typedEmail = formEl.querySelector<HTMLInputElement>(".js-email-input")?.value.trim() || "";
     const enteredAccountId = formEl.querySelector<HTMLInputElement>(".js-account-id-input")?.value.trim() || "";
     const messageEl = formEl.querySelector<HTMLElement>("#account-setup-message");
     const searchBtn = formEl.querySelector<HTMLElement>("#account-setup-search");
@@ -4623,11 +4930,6 @@ ${buildAccountCredentialFieldsHtml("      ")}
       showMessage("Enter the Account Id (letters, digits, '.', '-' and '_' only).", true);
       return;
     }
-    if (!!apiToken !== adminEmail.includes("@")) {
-      showMessage("Enter both the admin email and the API token, or leave both empty to use the saved setup.", true);
-      return;
-    }
-
     accountSetupInProgress = true;
     if (searchBtn) {
       searchBtn.style.pointerEvents = "none";
@@ -4652,17 +4954,14 @@ ${buildAccountCredentialFieldsHtml("      ")}
       try {
         accountIdOverride = enteredAccountId;
         showMessage("Searching for the account's environment...");
-        if (apiToken) {
-          currentBoomiAuthHeader = buildAccountAuthHeader(adminEmail, apiToken);
-        } else {
-          const record = await findMasterAccountRecord();
-          if (!record) {
-            restoreCredentials();
-            showMessage("No saved setup for this account. Enter the admin email and API token.", true);
-            return;
-          }
-          currentBoomiAuthHeader = buildAccountAuthHeader(record.adminEmail, record.apiToken);
+        const credentials = await resolveSetupCredentials(apiToken, typedEmail);
+        if (typeof credentials === "string") {
+          restoreCredentials();
+          showMessage(credentials, true);
+          return;
         }
+        const adminEmail = credentials.adminEmail;
+        currentBoomiAuthHeader = buildAccountAuthHeader(adminEmail, credentials.apiToken);
 
         const environments = await findAccountEnvironments();
         if (environments.length) {
@@ -4716,7 +5015,7 @@ ${buildAccountCredentialFieldsHtml("      ")}
         showMessage(
           apiToken
             ? `No Test or Production environment was found for account ${enteredAccountId}. Choose a type and create it.`
-            : `The saved setup for account ${enteredAccountId} has no environment. Enter the admin email and API token, choose a type and create it.`
+            : `The saved setup for account ${enteredAccountId} has no environment with a runtime. Choose a type and press Create: it uses the saved setup (or the token typed above), and re-uses an environment whose runtime was deleted.`
         );
         if (createEl) {
           createEl.style.display = "";
@@ -4747,8 +5046,8 @@ ${buildAccountCredentialFieldsHtml("      ")}
     const messageEl = formEl.querySelector<HTMLElement>("#account-setup-message");
     const continueBtn = formEl.querySelector<HTMLElement>("#account-setup-continue");
 
-    const apiToken = tokenInput ? tokenInput.value.trim() : "";
-    const adminEmail = emailInput ? emailInput.value.trim() : "";
+    const typedToken = tokenInput ? tokenInput.value.trim() : "";
+    const typedEmail = emailInput ? emailInput.value.trim() : "";
     const classification = typeSelect ? typeSelect.value : "TEST";
 
     const showMessage = (message: string, isError?: boolean) => {
@@ -4783,15 +5082,18 @@ ${buildAccountCredentialFieldsHtml("      ")}
 
     void (async () => {
       try {
-        if (!apiToken || !adminEmail.includes("@")) {
-          restoreCredentials();
-          showMessage("Enter the API token and a valid admin email.", true);
-          return;
-        }
         // Only a setup user types the account id; others keep the derived one.
+        // Set first: the saved setup is looked up under this account.
         if (accountIdInput && askAccountId) {
           accountIdOverride = enteredAccountId;
         }
+        const credentials = await resolveSetupCredentials(typedToken, typedEmail);
+        if (typeof credentials === "string") {
+          restoreCredentials();
+          showMessage(credentials, true);
+          return;
+        }
+        const { apiToken, adminEmail } = credentials;
 
         const denial = getAccountSetupDenial(classification, adminEmail);
         if (denial) {
@@ -4805,6 +5107,7 @@ ${buildAccountCredentialFieldsHtml("      ")}
         currentBoomiAuthHeader = buildAccountAuthHeader(adminEmail, apiToken);
         const result = await provisionAccount(classification);
         provisioned = result;
+        await saveMasterAccountUsers(result.sharedWebServer.users);
         const environment = result.environment;
         currentEnvironment = environment;
         currentEnvironmentClassification = environment.classification || classification;
@@ -14732,6 +15035,20 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
           logInfo("user-password.environment_switched", { environment: other.environment, atomId: other.atomId });
         }
       }
+      const actingUser = isManagingChosenAccount ? readActingUser() : "";
+      if (actingUser) {
+        const match = getSharedWebServerUserElements(doc)
+          .map((el) => el.getAttribute("username") || "")
+          .find((username) => username.toLowerCase() === actingUser.toLowerCase());
+        if (match) {
+          boomiUsername = match;
+          logInfo("switch-user.acting_as", { accountId: getBoomiAccountId(), user: match });
+        } else {
+          // Gone from the runtime (e.g. re-created): back to administrator.
+          logError("switch-user.user_not_on_runtime", { accountId: getBoomiAccountId(), user: actingUser });
+          writeActingUser("");
+        }
+      }
       if (!boomiUsername && isManagingChosenAccount) {
         tokenEl.textContent = "Managing as administrator";
         setUserPasswordStatus("Managing this account as an administrator; it has no Boomi user for you.");
@@ -14760,10 +15077,17 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       const passwordValue = extractTokenForUsername(doc, boomiUsername);
       currentBoomiUsername = boomiUsername;
       currentBoomiToken = passwordValue;
-      tokenEl.textContent = passwordValue || "(No token found)";
-      setUserPasswordStatus(`Token loaded for Boomi user "${boomiUsername}".`);
+      tokenEl.textContent = passwordValue || "(No token yet)";
+      setUserPasswordStatus(
+        passwordValue
+          ? `Token loaded for Boomi user "${boomiUsername}".`
+          : `Boomi user "${boomiUsername}" has no token yet: press Reset Token to create one.`
+      );
       if (resetTokenBtn) {
         resetTokenBtn.disabled = false;
+      }
+      if (isManagingChosenAccount) {
+        renderManagedAccountBadge();
       }
       return boomiUsername;
     } catch (error: unknown) {
@@ -14776,10 +15100,11 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     }
   }
 
-  function handleResetToken(): void {
+  // Resolves to null once the token is reset, or to the reason it was not.
+  function handleResetToken(): Promise<string | null> {
     if (!sharedWebServerXmlCache) {
       setUserPasswordStatus("Token data not loaded. Please open this page first.", true);
-      return;
+      return Promise.resolve("Token data not loaded. Please open this page first.");
     }
 
     let doc: Document;
@@ -14788,13 +15113,15 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     } catch (error: unknown) {
       const typedError = error as { message?: string };
       setUserPasswordStatus(`XML parse error: ${typedError && typedError.message ? typedError.message : String(error)}`, true);
-      return;
+      return Promise.resolve(`XML parse error: ${typedError && typedError.message ? typedError.message : String(error)}`);
     }
 
-    const boomiUsername = findBoomiUsernameForCurrentUser(doc, currentUser);
+    // The user the token was loaded for: the logged-in user's own, or the one
+    // a setup user switched to (Switch user), who is not the logged-in user.
+    const boomiUsername = currentBoomiUsername || findBoomiUsernameForCurrentUser(doc, currentUser);
     if (!boomiUsername) {
       setUserPasswordStatus("Current user is not registered in Boomi", true);
-      return;
+      return Promise.resolve("Current user is not registered in Boomi");
     }
 
     const newToken = generateUuid();
@@ -14804,7 +15131,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     } catch (error: unknown) {
       const typedError = error as { message?: string };
       setUserPasswordStatus(`Error building request: ${typedError && typedError.message ? typedError.message : String(error)}`, true);
-      return;
+      return Promise.resolve(`Error building request: ${typedError && typedError.message ? typedError.message : String(error)}`);
     }
 
     setUserPasswordStatus("Resetting token...");
@@ -14812,7 +15139,8 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       resetTokenBtn.disabled = true;
     }
 
-    void (async () => {
+    return (async (): Promise<string | null> => {
+      let result: string | null = "Token was not reset.";
       try {
         const atomId: string = await findSharedWebServerAtomId("reset-token", "");
         await executeBoomiRequest(buildSharedWebServerPostRequest(atomId, updatedXml), "");
@@ -14831,6 +15159,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
         if (!openApiSpec) {
           loadProviders();
         }
+        result = null;
       } catch (error: unknown) {
         setStatus("");
         const typedError = error as { message?: string; downstreamFailure?: { statusCode?: number; message?: string } };
@@ -14838,12 +15167,14 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
           ? `[${typedError.downstreamFailure.statusCode}] ${typedError.downstreamFailure.message}`
           : (typedError && typedError.message ? typedError.message : String(error));
         setUserPasswordStatus(`Failed: ${boomiError}`, true);
+        result = `Failed: ${boomiError}`;
       }
 
       setStatus("");
       if (resetTokenBtn) {
         resetTokenBtn.disabled = false;
       }
+      return result;
     })();
   }
 
@@ -15267,7 +15598,9 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     }
 
     if (resetTokenBtn) {
-      resetTokenBtn.addEventListener("click", handleResetToken);
+      resetTokenBtn.addEventListener("click", () => {
+        void handleResetToken();
+      });
     }
 
     const loadEnvironmentBtn = document.getElementById("load-environment-btn");
