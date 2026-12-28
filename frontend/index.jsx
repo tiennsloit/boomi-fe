@@ -25,7 +25,7 @@
         <a href="#" class="top-tab is-active" id="tab-settings" data-top-tab="settings">Settings</a>
         <a href="#" class="top-tab" id="tab-connections" data-top-tab="connections">Connections</a>
         <a href="#" class="top-tab" id="tab-create-template" data-top-tab="create-template">Templates</a>
-        <a href="#" class="top-tab" id="tab-user-password" data-top-tab="user-password">User Password</a>
+        <a href="#" class="top-tab" id="tab-user-password" data-top-tab="user-password">User</a>
         <a href="#" class="top-tab" id="tab-environments" data-top-tab="environments">Environments</a>
       </div>
 
@@ -123,6 +123,9 @@
 
       <div class="top-pane" id="pane-user-password">
         <div class="top-pane-scroll">
+          <!-- Admins see the runtime's users here instead of their own token. -->
+          <div id="user-management-section" style="display: none;"></div>
+          <div id="user-token-section">
           <div class="form-row">
             <label style="font-weight: bold; margin-bottom: 6px; display: block;">Your Token (API Password)</label>
             <div id="user-token-display" style="font-family: monospace; font-size: 13px; padding: 10px 12px; background: #f9f9f9; border: 1px solid #ddd; border-radius: 3px; word-break: break-all; color: #2c3e50;">Loading...</div>
@@ -133,6 +136,7 @@
           </div>
 
           <div id="user-password-status" style="margin-top: 10px; font-size: 13px;"></div>
+          </div>
         </div>
       </div>
 

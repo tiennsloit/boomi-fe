@@ -1532,7 +1532,7 @@ import {
 
     row("Method and URL", `POST ${url}`, copyButton(() => url, "Copy URL"));
     row("Authorization", "Basic Auth (Postman: Authorization → Basic Auth)");
-    row("Username", username() || "(open the User Password tab first)", copyButton(username));
+    row("Username", username() || "(open the User tab first)", copyButton(username));
     const tokenEl = document.createElement("code");
     tokenEl.textContent = "••••••••";
     const showBtn = document.createElement("button");
@@ -1541,7 +1541,7 @@ import {
     showBtn.textContent = "Show";
     showBtn.addEventListener("click", () => {
       const hidden = tokenEl.textContent === "••••••••";
-      tokenEl.textContent = hidden ? token() || "(no token: open the User Password tab)" : "••••••••";
+      tokenEl.textContent = hidden ? token() || "(no token: open the User tab)" : "••••••••";
       showBtn.textContent = hidden ? "Hide" : "Show";
     });
     row("Password", tokenEl, showBtn, copyButton(token));
@@ -2908,12 +2908,12 @@ import {
     headerValues: Record<string, string>
   ): BoomiSendRequest {
     // Basic auth from the logged-in user's Shared Web Server username and the
-    // token on the User Password tab — the same pair the gateway spec is
+    // token on the User tab — the same pair the gateway spec is
     // fetched with.
     const authorization = buildApiGatewayAuthHeader();
     if (!authorization) {
       throw new Error(
-        "No Boomi username or token loaded yet. Open the User Password tab first."
+        "No Boomi username or token loaded yet. Open the User tab first."
       );
     }
 
@@ -2971,10 +2971,10 @@ import {
     headerValues: Record<string, string>
   ): void {
     if (!buildApiGatewayAuthHeader()) {
-      setResultMessage(resultEl, false, "Upload failed: no Boomi token. Open the User Password tab first.");
+      setResultMessage(resultEl, false, "Upload failed: no Boomi token. Open the User tab first.");
       setStatus({
         stage: "error",
-        message: "Test upload needs your Boomi token. Open the User Password tab first."
+        message: "Test upload needs your Boomi token. Open the User tab first."
       });
       return;
     }
@@ -3205,7 +3205,7 @@ import {
   }
 
   // The customer's API gateway spec. Its Basic credentials are the Shared Web
-  // Server username and token loaded on the User Password tab.
+  // Server username and token loaded on the User tab.
   function buildOpenApiSpecRequest(authorization: string): BoomiSendRequest {
     return {
       url: getOpenApiSpecUrl(),
@@ -3324,7 +3324,7 @@ import {
       // A registered Shared Web Server user may simply have no token generated
       // yet — a valid state, but the gateway's Basic auth needs that token.
       const message = currentBoomiUsername
-        ? `Cannot load providers: user "${currentBoomiUsername}" has no token generated yet. Generate one on the User Password tab.`
+        ? `Cannot load providers: user "${currentBoomiUsername}" has no token generated yet. Generate one on the User tab.`
         : "Cannot load providers without your user token.";
       logError("providers.load_skipped", {
         reason: currentBoomiUsername ? "user_token_not_generated" : "no_shared_web_server_user",
@@ -3332,7 +3332,7 @@ import {
       });
       setProviderPlaceholder("No providers", message, true);
       if (currentBoomiUsername && providerMessage) {
-        // The token is made here too, not only on the User Password tab; a
+        // The token is made here too, not only on the User tab; a
         // successful reset reloads the providers, which replaces this message.
         const generateBtn = document.createElement("a");
         generateBtn.href = "#";
@@ -4196,6 +4196,7 @@ ${
       showAccountId("entered above");
       accountIdInput.addEventListener("input", () => showAccountId(accountIdInput.value.trim() || "entered above"));
       accountIdInput.addEventListener("change", () => fillSavedSetup(formEl, accountIdInput.value.trim()));
+      attachAccountPicker(formEl, accountIdInput);
     } else {
       if (accountIdInput) {
         accountIdInput.value = getBoomiAccountId();
@@ -4223,6 +4224,160 @@ ${
       event.preventDefault();
       handleAccountSetupSearch(formEl, onReady);
     });
+  }
+
+  // The setup user's Account Id box also lists the accounts already set up
+  // from this master account (its "Customer Accounts" folders), filtered as
+  // they type: pick one, or keep typing a new Account Id. Choosing commits the
+  // value like leaving the field does (change), so the saved setup is filled in.
+  function attachAccountPicker(formEl: HTMLElement, input: HTMLInputElement): void {
+    const helpEl = input.parentElement?.querySelector<HTMLElement>(".account-setup__help") || null;
+    const defaultHelp = helpEl ? helpEl.textContent || "" : "";
+    const listEl = document.createElement("ul");
+    listEl.className = "account-picker__list";
+    listEl.id = "account-picker-list";
+    listEl.setAttribute("role", "listbox");
+    listEl.hidden = true;
+    input.insertAdjacentElement("afterend", listEl);
+    input.setAttribute("role", "combobox");
+    input.setAttribute("aria-autocomplete", "list");
+    input.setAttribute("aria-controls", listEl.id);
+    input.setAttribute("aria-expanded", "false");
+    input.placeholder = "Loading saved accounts...";
+
+    let accounts: string[] = [];
+    let shown: string[] = [];
+    let active = -1;
+
+    const setHelp = (text: string) => {
+      if (helpEl) {
+        helpEl.textContent = text;
+      }
+    };
+    const close = () => {
+      listEl.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      input.removeAttribute("aria-activedescendant");
+      active = -1;
+    };
+    // The input event (labels) would reopen the list, so close after it.
+    const choose = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      close();
+    };
+    const highlight = (name: string, query: string): Node[] => {
+      const at = query ? name.toLowerCase().indexOf(query.toLowerCase()) : -1;
+      if (at < 0) {
+        return [document.createTextNode(name)];
+      }
+      const mark = document.createElement("mark");
+      mark.textContent = name.slice(at, at + query.length);
+      return [document.createTextNode(name.slice(0, at)), mark, document.createTextNode(name.slice(at + query.length))];
+    };
+    const render = () => {
+      const query = input.value.trim();
+      const lower = query.toLowerCase();
+      shown = accounts.filter((name) => name.toLowerCase().includes(lower));
+      const exact = accounts.some((name) => name.toLowerCase() === lower);
+      listEl.innerHTML = "";
+      shown.forEach((name, index) => {
+        const item = document.createElement("li");
+        item.className = "account-picker__option";
+        item.id = `account-picker-option-${index}`;
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", String(index === active));
+        item.append(...highlight(name, query));
+        // mousedown, not click: the input keeps focus, so blur does not close
+        // the list before the choice lands.
+        item.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+          choose(name);
+        });
+        listEl.appendChild(item);
+      });
+      if (query && !exact && ACCOUNT_ID_PATTERN.test(query)) {
+        const item = document.createElement("li");
+        item.className = "account-picker__option account-picker__option--new";
+        item.id = `account-picker-option-${shown.length}`;
+        item.setAttribute("role", "option");
+        item.setAttribute("aria-selected", String(active === shown.length));
+        item.textContent = `New account: ${query}`;
+        item.addEventListener("mousedown", (event) => {
+          event.preventDefault();
+          choose(query);
+        });
+        listEl.appendChild(item);
+      } else if (!shown.length) {
+        const empty = document.createElement("li");
+        empty.className = "account-picker__empty";
+        empty.textContent = accounts.length ? "No saved account matches." : "No accounts set up yet: type the Account Id.";
+        listEl.appendChild(empty);
+      }
+      const activeEl = active >= 0 ? listEl.querySelector<HTMLElement>(`#account-picker-option-${active}`) : null;
+      if (activeEl) {
+        input.setAttribute("aria-activedescendant", activeEl.id);
+        activeEl.scrollIntoView({ block: "nearest" });
+      } else {
+        input.removeAttribute("aria-activedescendant");
+      }
+    };
+    const open = () => {
+      if (!accounts.length && !input.value.trim()) {
+        return;
+      }
+      listEl.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      render();
+    };
+    const optionCount = () => listEl.querySelectorAll(".account-picker__option").length;
+
+    input.addEventListener("focus", open);
+    input.addEventListener("click", open);
+    input.addEventListener("input", () => {
+      active = -1;
+      open();
+    });
+    input.addEventListener("blur", close);
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        if (listEl.hidden) {
+          open();
+        }
+        const count = optionCount();
+        if (count) {
+          active = event.key === "ArrowDown" ? (active + 1) % count : (active - 1 + count) % count;
+          render();
+        }
+      } else if (event.key === "Enter" && !listEl.hidden && active >= 0) {
+        event.preventDefault();
+        choose(active < shown.length ? shown[active] : input.value.trim());
+      } else if (event.key === "Escape" && !listEl.hidden) {
+        event.preventDefault();
+        close();
+      }
+    });
+
+    void (async () => {
+      try {
+        accounts = (await listMasterAccounts()).map((account) => account.name);
+        input.placeholder = accounts.length ? "Pick a saved account or type a new Account Id" : "Type the Account Id";
+        setHelp(
+          accounts.length
+            ? `${accounts.length} account${accounts.length === 1 ? "" : "s"} set up from this master account: pick one, or type a new Account Id.`
+            : defaultHelp
+        );
+        if (document.activeElement === input) {
+          open();
+        }
+      } catch (error: unknown) {
+        logError("account-setup.account_list_failed", { message: describeBoomiError(error) });
+        input.placeholder = "Type the Account Id";
+        setHelp(`Could not list the saved accounts (${describeBoomiError(error)}); type the Account Id.`);
+      }
+    })();
   }
 
   // "abcd••••••wxyz": enough to recognise a token, not enough to use it.
@@ -4358,13 +4513,21 @@ ${
 
   // The account admin: a setup user, or the admin email saved with the
   // account's setup when it is the logged-in user's own.
+  const savedAdminChecks = new Map<string, boolean>();
   async function canManageSharedWebServerUsers(): Promise<boolean> {
     if (needsAccountIdInput()) {
       return true;
     }
+    const key = `${getBoomiAccountId()}|${getLoggedInMail()}`;
+    const known = savedAdminChecks.get(key);
+    if (known !== undefined) {
+      return known;
+    }
     try {
       const record = await findMasterAccountRecord();
-      return !!record && record.adminEmail.replace(/^BOOMI_TOKEN\./, "").trim().toLowerCase() === getLoggedInMail();
+      const allowed = !!record && record.adminEmail.replace(/^BOOMI_TOKEN\./, "").trim().toLowerCase() === getLoggedInMail();
+      savedAdminChecks.set(key, allowed);
+      return allowed;
     } catch (error: unknown) {
       logError("user-management.admin_check_failed", { message: describeBoomiError(error) });
       return false;
@@ -14930,7 +15093,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     })();
   }
 
-  // ── User Password page helpers ────────────────────────────────────────────
+  // ── User tab helpers ────────────────────────────────────────────
 
   function switchTab(tabName: string): void {
     const tabs = document.querySelectorAll<HTMLElement>(".top-tab");
@@ -15253,7 +15416,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     }
     setStatus("");
     try {
-      const atomId: string = await findSharedWebServerAtomId("user-password", "");
+      let atomId: string = await findSharedWebServerAtomId("user-password", "");
       const response: unknown = await executeBoomiRequest(buildSharedWebServerGetRequest(atomId), "");
       setStatus("");
       if (typeof response !== "string") {
@@ -15289,6 +15452,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
           currentEnvironment = other.environment;
           currentEnvironmentClassification = other.environment.classification || currentEnvironmentClassification;
           currentSharedWebServerAtomId = other.atomId;
+          atomId = other.atomId;
           sharedWebServerXmlCache = other.xmlText;
           const otherBaseUrlEl = collectElementsByLocalName(doc, "baseUrl")[0];
           currentApiGatewayBaseUrl = otherBaseUrlEl && otherBaseUrlEl.textContent ? otherBaseUrlEl.textContent.trim() : null;
@@ -15309,6 +15473,8 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
           writeActingUser("");
         }
       }
+      // Admins (not switched to one of the users) get the users, not a token.
+      void showUserTabContent(!actingUser && (await canManageSharedWebServerUsers()), atomId, doc);
       if (!boomiUsername && isManagingChosenAccount) {
         tokenEl.textContent = "Managing as administrator";
         setUserPasswordStatus("Managing this account as an administrator; it has no Boomi user for you.");
@@ -15358,6 +15524,22 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       setUserPasswordStatus(`Error loading token: ${message}`, true);
       return null;
     }
+  }
+
+  // The User tab: the User management box for an admin, else the user's own
+  // token. Built afresh from the runtime's settings each time the tab loads.
+  async function showUserTabContent(isAdmin: boolean, atomId: string, doc: Document): Promise<void> {
+    const managementEl = document.getElementById("user-management-section");
+    const tokenSectionEl = document.getElementById("user-token-section");
+    if (!managementEl || !tokenSectionEl) {
+      return;
+    }
+    managementEl.innerHTML = "";
+    if (isAdmin) {
+      managementEl.appendChild(buildUserManagementEl(atomId, listSharedWebServerUsers(doc)));
+    }
+    managementEl.style.display = isAdmin ? "" : "none";
+    tokenSectionEl.style.display = isAdmin ? "none" : "";
   }
 
   // Resolves to null once the token is reset, or to the reason it was not.
@@ -15438,7 +15620,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     })();
   }
 
-  // ── end User Password helpers ──────────────────────────────────────────────
+  // ── end User tab helpers ──────────────────────────────────────────────
 
   // Styles for the app's own components — the create-connection panel and its
   // provider picker, the copy panels, the connection list and the test-upload
@@ -15448,6 +15630,49 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
   // approximation of that chrome.
   const CUSTOM_UI_STYLES = `
 /* First-login account setup form */
+
+/* Account Id picker (setup users): one text box whose list of saved accounts
+   opens in the flow under it, since the form scrolls and would clip a popup. */
+.account-picker__list {
+  margin: 4px 0 0;
+  padding: 4px 0;
+  list-style: none;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #c9d6e2;
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(44, 62, 80, 0.08);
+}
+.account-picker__list[hidden] {
+  display: none;
+}
+.account-picker__option {
+  padding: 6px 10px;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: #2c3e50;
+  cursor: pointer;
+}
+.account-picker__option mark {
+  background: #fff3c4;
+  color: inherit;
+  padding: 0;
+}
+.account-picker__option[aria-selected="true"],
+.account-picker__option:hover {
+  background: #e8f1fa;
+}
+.account-picker__option--new {
+  font-family: inherit;
+  color: #4a5b6b;
+  border-top: 1px solid #eef2f5;
+}
+.account-picker__empty {
+  padding: 6px 10px;
+  font-size: 12px;
+  color: #6b7885;
+}
 
 .account-setup {
   margin: 16px;
@@ -15848,7 +16073,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       });
     });
 
-    // User link click → go to User Password page
+    // User link click → go to the User tab
     if (loggedInUserEl) {
       loggedInUserEl.addEventListener("click", (event) => {
         event.preventDefault();
