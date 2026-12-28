@@ -475,7 +475,7 @@ import {
       if (badgeEl?.querySelector("select")) {
         return;
       }
-      switchUserEl.textContent = "Loading users...";
+      paintMessage(switchUserEl, "Loading users...", false, "");
       void (async () => {
         // Saved in the master account, plus the runtime's own users, so an
         // account set up before users were saved still lists them.
@@ -840,7 +840,7 @@ import {
   function setStatus(value: unknown): void {
     if (typeof value === "string") {
       if (statusLine) {
-        statusLine.textContent = value;
+        paintMessage(statusLine, value, false, "");
       }
       if (statusOutput) {
         statusOutput.textContent = "";
@@ -997,8 +997,7 @@ import {
       return;
     }
 
-    providerMessage.textContent = message;
-    providerMessage.style.color = isError ? "#c0392b" : "#4a5b6b";
+    paintMessage(providerMessage, message, isError, "#4a5b6b");
   }
 
   function hideConnectorMessage(): void {
@@ -1009,7 +1008,7 @@ import {
 
   function showConnectorMessage(message: string): void {
     if (connectorMessageEl) {
-      connectorMessageEl.textContent = message;
+      paintMessage(connectorMessageEl, message, false, "");
       connectorMessageEl.style.display = "block";
     }
   }
@@ -1586,12 +1585,16 @@ import {
   // `ok: null` clears it (e.g. when a new file is picked).
   function setResultMessage(el: HTMLElement, ok: boolean | "warning" | null, message?: string): void {
     if (ok === null) {
-      el.textContent = "";
+      paintMessage(el, "", false, "");
       return;
     }
 
-    el.textContent = message || (ok === true ? "Upload succeeded." : ok === "warning" ? "Completed with warnings." : "Upload failed.");
-    el.style.color = ok === true ? "#1e7e34" : ok === "warning" ? "#a04400" : "#c0392b";
+    paintMessage(
+      el,
+      message || (ok === true ? "Upload succeeded." : ok === "warning" ? "Completed with warnings." : "Upload failed."),
+      ok === false,
+      ok === true ? "#1e7e34" : ok === "warning" ? "#a04400" : "#c0392b"
+    );
   }
 
   // After a template is created its OAuth2 connection has no token yet. Boomi
@@ -2164,7 +2167,7 @@ import {
         }
         verifyBtn.disabled = true;
         verifyResult.style.color = "#4a5b6b";
-        verifyResult.textContent = "Checking Salesforce...";
+        paintMessage(verifyResult, "Checking Salesforce...", false, "");
         void (async () => {
           try {
             const result = await executeBoomiRequest(
@@ -4380,6 +4383,48 @@ ${
     })();
   }
 
+  // A message still in progress ends in "..." (e.g. "Looking for the saved
+  // setup of X..."): it gets a green spinner in front (.is-busy), so it reads
+  // as work under way rather than a result.
+  function isBusyMessage(text: string): boolean {
+    return /(\.\.\.|…)$/.test(text.trim());
+  }
+
+  // Text set later without paintMessage (el.textContent = result) must not
+  // leave the spinner running: watch busy elements and drop it once their
+  // text no longer ends in "...".
+  let busyObserver: MutationObserver | null = null;
+  function watchBusyMessages(): void {
+    if (busyObserver || typeof MutationObserver === "undefined" || !document.body) {
+      return;
+    }
+    busyObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        const node = record.target;
+        const el = node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement;
+        if (el && el.classList.contains("is-busy") && !isBusyMessage(el.textContent || "")) {
+          el.classList.remove("is-busy");
+        }
+      }
+    });
+    busyObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+  }
+
+  // color "" leaves the element's own colour alone (errors still turn red).
+  function paintMessage(el: HTMLElement, text: string, isError?: boolean, color = "#2c3e50"): void {
+    el.textContent = text;
+    if (isError) {
+      el.style.color = "#c0392b";
+    } else if (color) {
+      el.style.color = color;
+    }
+    const busy = !isError && isBusyMessage(text);
+    if (busy) {
+      watchBusyMessages();
+    }
+    el.classList.toggle("is-busy", busy);
+  }
+
   // "abcd••••••wxyz": enough to recognise a token, not enough to use it.
   function maskSecret(secret: string): string {
     const visible = secret.length >= 12 ? 4 : secret.length >= 6 ? 2 : 0;
@@ -4402,8 +4447,7 @@ ${
     const lookup = (savedSetupLookup += 1);
     const showMessage = (message: string, isError?: boolean) => {
       if (messageEl) {
-        messageEl.textContent = message;
-        messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+        paintMessage(messageEl, message, isError);
       }
     };
     // An email this lookup filled for a previous Account Id is not the user's.
@@ -4472,7 +4516,9 @@ ${
     await executeBoomiRequestLogged(
       "user-management.create.shared-web-server-post",
       buildSharedWebServerPostRequest(atomId, serializeXmlNode(doc)),
-      `Creating user "${username}"...`
+      // The box shows its own progress; the page status line is never
+      // cleared after this call, so it would keep the text on screen.
+      ""
     );
     logInfo("user-management.user_created", { atomId, username });
     return listSharedWebServerUsers(doc);
@@ -4494,7 +4540,9 @@ ${
     await executeBoomiRequestLogged(
       "user-management.token.shared-web-server-post",
       buildSharedWebServerPostRequest(atomId, serializeXmlNode(doc)),
-      `Generating a token for "${username}"...`
+      // The box shows its own progress; the page status line is never
+      // cleared after this call, so it would keep the text on screen.
+      ""
     );
     logInfo("user-management.token_generated", { atomId, username, replaced: replace });
     // The signed-in user's own token: keep the gateway auth and the User
@@ -4572,8 +4620,7 @@ ${
     messageEl.className = "account-setup__message";
     boxEl.appendChild(messageEl);
     const showMessage = (text: string, isError?: boolean) => {
-      messageEl.textContent = text;
-      messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+      paintMessage(messageEl, text, isError);
     };
 
     const listEl = document.createElement("div");
@@ -4971,8 +5018,7 @@ ${indent}</div>`;
   function setEnvironmentsStatus(message: string, isError?: boolean): void {
     const statusEl = document.getElementById("environments-status");
     if (statusEl) {
-      statusEl.textContent = message;
-      statusEl.style.color = isError ? "#c0392b" : "#2c3e50";
+      paintMessage(statusEl, message, isError);
     }
   }
 
@@ -5157,8 +5203,7 @@ ${buildAccountCredentialFieldsHtml("      ")}
 
     const showMessage = (message: string, isError?: boolean) => {
       if (messageEl) {
-        messageEl.textContent = message;
-        messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+        paintMessage(messageEl, message, isError);
       }
     };
 
@@ -5357,8 +5402,7 @@ ${buildAccountCredentialFieldsHtml("      ")}
 
     const showMessage = (message: string, isError?: boolean) => {
       if (messageEl) {
-        messageEl.textContent = message;
-        messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+        paintMessage(messageEl, message, isError);
       }
     };
 
@@ -5488,8 +5532,7 @@ ${buildAccountCredentialFieldsHtml("      ")}
 
     const showMessage = (message: string, isError?: boolean) => {
       if (messageEl) {
-        messageEl.textContent = message;
-        messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+        paintMessage(messageEl, message, isError);
       }
     };
 
@@ -9760,7 +9803,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     title.style.cssText = "font-weight: 600; margin-bottom: 6px;";
     title.textContent = "Deployed in this environment — undeploy one you no longer need to free a license:";
     const list = document.createElement("div");
-    list.textContent = "Loading...";
+    paintMessage(list, "Loading...", false, "");
     box.appendChild(title);
     box.appendChild(list);
     host.insertAdjacentElement("afterend", box);
@@ -10912,7 +10955,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     cancelBtn.textContent = "Cancel";
     cancelBtn.addEventListener("click", () => {
       cancelBtn.disabled = true;
-      waiting.textContent = "Cancelling...";
+      paintMessage(waiting, "Cancelling...", false, "");
       onCancel();
     });
 
@@ -13724,8 +13767,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
   // Settings tab's currently loaded connection.
   // In-progress text for a result slot (setResultMessage(el, null) clears it).
   function showPendingMessage(el: HTMLElement, message: string): void {
-    el.textContent = message;
-    el.style.color = "#2c3e50";
+    paintMessage(el, message);
   }
 
   // Templates tab: Deploy/Undeploy and a gateway upload test for one
@@ -15303,8 +15345,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
     if (!userPasswordStatusEl) {
       return;
     }
-    userPasswordStatusEl.textContent = message;
-    userPasswordStatusEl.style.color = isError ? "#c0392b" : "#27ae60";
+    paintMessage(userPasswordStatusEl, message, isError, "#27ae60");
   }
 
   // Show or hide the tabs bar, tab panes, and the "Hello, user" area when the
@@ -15404,7 +15445,7 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       return null;
     }
     const tokenEl: HTMLElement = userTokenDisplayEl;
-    tokenEl.textContent = "Loading...";
+    paintMessage(tokenEl, "Loading...", false, "");
     setUserPasswordStatus("");
     if (resetTokenBtn) {
       resetTokenBtn.disabled = true;
@@ -15732,6 +15773,25 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
 .account-setup__message {
   margin: 8px 0 0;
   font-size: 14px;
+}
+
+/* A message still in progress: green spinner in front of its text. */
+.is-busy::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: -2px;
+  border: 2px solid #27ae60;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: usage-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-busy::before {
+    animation-duration: 2.4s;
+  }
 }
 
 /* Test upload row, under each API URL */
