@@ -45,7 +45,7 @@ What differs between this project and a customer folder:
 
 | | This project | Customer folder |
 |---|---|---|
-| Shared code (`index.ts`, `constants.ts`, `record-crypto.ts`, `shared-web-server-users.ts`, messaging API) | source of truth | copy, kept in step by the sync tool |
+| Shared code (`index.ts` and its modules, `constants.ts`, `record-crypto.ts`, `shared-web-server-users.ts`, messaging API) | source of truth | copy, kept in step by the sync tool |
 | Company values | `.env.<company>` | `.env` |
 | Look | generic `styles.css` | own `index.html`, `index.css` (colour tokens), platform UI kit in `public/vendor/` |
 | Build | `build-boomi.mjs` | `build-dist.mjs` (copies the UI kit) + `build-bundle.mjs` (`PRODUCTION_ENV_KEYS`) |

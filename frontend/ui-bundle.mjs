@@ -11,6 +11,7 @@ import { build } from "esbuild";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { missingSecrets } from "./load-secrets.mjs";
 
 export const here = dirname(fileURLToPath(import.meta.url));
 
@@ -43,7 +44,9 @@ export function readEnv() {
 
 // Writes the bundle to outfile; returns how many VITE_* values went in.
 export async function bundleUi(outfile) {
-  const all = readEnv();
+  // The env file wins; .env.secrets only fills in what it does not set.
+  const own = readEnv();
+  const all = { ...missingSecrets(here, own).values, ...own };
   const env = Object.fromEntries(PRODUCTION_ENV_KEYS.filter((key) => key in all).map((key) => [key, all[key]]));
   await build({
     entryPoints: [join(here, "index.ts")],

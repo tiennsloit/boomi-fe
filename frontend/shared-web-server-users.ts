@@ -8,21 +8,14 @@
 // Pure document edits, no requests: the caller reads the settings fresh,
 // changes them here and writes them back whole.
 
+import { getSharedWebServerUserElements } from "./boomi-xml";
+
+// The one finder of user elements lives in boomi-xml.ts; re-exported here so
+// callers of this module keep one import.
+export { getSharedWebServerUserElements };
+
 // Letters, digits, ".", "-" and "_": the part typed before the suffix.
 export const SHARED_WEB_SERVER_USER_NAME = /^[A-Za-z0-9._-]+$/;
-
-export function getSharedWebServerUserElements(doc: Document): Element[] {
-  const result: Element[] = [];
-  const all = doc.getElementsByTagName("*");
-  for (let i = 0; i < all.length; i++) {
-    const el = all[i];
-    const localName = (el.localName || el.tagName || "").toLowerCase();
-    if (localName === "users" && el.hasAttribute("username")) {
-      result.push(el);
-    }
-  }
-  return result;
-}
 
 export function listSharedWebServerUsers(doc: Document): string[] {
   return getSharedWebServerUserElements(doc).map((el) => el.getAttribute("username") || "");
