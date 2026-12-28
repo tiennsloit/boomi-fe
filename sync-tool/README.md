@@ -189,7 +189,7 @@ settings belong to the customer folder and are never touched.
 
 | Files | Needed for |
 |---|---|
-| UI app: `index.ts`, `constants.ts`, `record-crypto.ts` | production (`npm run build`) and dev |
+| UI app: `index.ts`, `constants.ts`, `record-crypto.ts`, `shared-web-server-users.ts` | production (`npm run build`) and dev |
 | Messaging API: `server.js`, `constants.js`, `dev.js` (`devOnly`) | `npm run dev` only |
 
 Production is the frontend alone: `npm run build` bundles `index.ts` and its imports

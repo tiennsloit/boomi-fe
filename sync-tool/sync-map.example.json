@@ -4,6 +4,7 @@
     { "from": "frontend/index.ts", "to": "ui/src/index.ts" },
     { "from": "frontend/constants.ts", "to": "ui/src/constants.ts" },
     { "from": "frontend/record-crypto.ts", "to": "ui/src/record-crypto.ts" },
+    { "from": "frontend/shared-web-server-users.ts", "to": "ui/src/shared-web-server-users.ts" },
     { "from": "server/server.js", "to": "api/server.js", "devOnly": true },
     { "from": "server/constants.js", "to": "api/constants.js", "devOnly": true },
     { "from": "server/dev.js", "to": "api/dev.js", "devOnly": true }

@@ -9,6 +9,16 @@ import {
   RECORD_ENCRYPTION_KEY
 } from "./constants";
 import { decryptToken, encryptToken, isEncryptedToken } from "./record-crypto";
+import {
+  SHARED_WEB_SERVER_USER_NAME,
+  addSharedWebServerUserToDoc,
+  getSharedWebServerUserElements,
+  listSharedWebServerUsers,
+  setSharedWebServerUserToken,
+  sharedWebServerUserHasToken,
+  sharedWebServerUserName,
+  sharedWebServerUserSuffix
+} from "./shared-web-server-users";
 
 (function () {
   interface MessagingClient {
@@ -4283,6 +4293,265 @@ ${
 
   // Environment, runtime and Shared Web Server details — shown after account
   // setup and when an environment is loaded on the Environments tab.
+  // ---- User management (the runtime's Shared Web Server users) ----
+  //
+  // The XML edits are in shared-web-server-users.ts; these read the settings
+  // fresh and write them back whole, so an older copy never undoes a change.
+  async function readSharedWebServerDoc(atomId: string, stepPrefix: string): Promise<Document> {
+    const xmlText: unknown = await executeBoomiRequestLogged(
+      `${stepPrefix}.shared-web-server-get`,
+      buildSharedWebServerGetRequest(atomId),
+      ""
+    );
+    if (typeof xmlText !== "string") {
+      throw new Error("Unexpected Shared Web Server response format.");
+    }
+    return parseXmlDocument(xmlText);
+  }
+
+  // Adds the user with no token yet (Generate token makes one). Returns all
+  // user names after the change.
+  async function addSharedWebServerUser(atomId: string, username: string): Promise<string[]> {
+    const doc = await readSharedWebServerDoc(atomId, "user-management.create");
+    addSharedWebServerUserToDoc(doc, username);
+    await executeBoomiRequestLogged(
+      "user-management.create.shared-web-server-post",
+      buildSharedWebServerPostRequest(atomId, serializeXmlNode(doc)),
+      `Creating user "${username}"...`
+    );
+    logInfo("user-management.user_created", { atomId, username });
+    return listSharedWebServerUsers(doc);
+  }
+
+  // replace: false refuses a user who already has a token, so a caller
+  // using it is never cut off without asking. Returns the new token.
+  async function generateSharedWebServerUserToken(
+    atomId: string,
+    username: string,
+    replace: boolean
+  ): Promise<{ token: string } | { hasToken: true }> {
+    const doc = await readSharedWebServerDoc(atomId, "user-management.token");
+    if (!replace && sharedWebServerUserHasToken(doc, username)) {
+      return { hasToken: true };
+    }
+    const token = generateUuid();
+    setSharedWebServerUserToken(doc, username, token);
+    await executeBoomiRequestLogged(
+      "user-management.token.shared-web-server-post",
+      buildSharedWebServerPostRequest(atomId, serializeXmlNode(doc)),
+      `Generating a token for "${username}"...`
+    );
+    logInfo("user-management.token_generated", { atomId, username, replaced: replace });
+    // The signed-in user's own token: keep the gateway auth and the User
+    // Password tab in step, and load the providers it was missing.
+    if (currentBoomiUsername && currentBoomiUsername.toLowerCase() === username.toLowerCase()) {
+      currentBoomiToken = token;
+      if (userTokenDisplayEl) {
+        userTokenDisplayEl.textContent = token;
+      }
+      if (!openApiSpec) {
+        loadProviders();
+      }
+    }
+    return { token };
+  }
+
+  // The account admin: a setup user, or the admin email saved with the
+  // account's setup when it is the logged-in user's own.
+  async function canManageSharedWebServerUsers(): Promise<boolean> {
+    if (needsAccountIdInput()) {
+      return true;
+    }
+    try {
+      const record = await findMasterAccountRecord();
+      return !!record && record.adminEmail.replace(/^BOOMI_TOKEN\./, "").trim().toLowerCase() === getLoggedInMail();
+    } catch (error: unknown) {
+      logError("user-management.admin_check_failed", { message: describeBoomiError(error) });
+      return false;
+    }
+  }
+
+  function buildUserManagementEl(atomId: string, initialUsers: string[]): HTMLElement {
+    let users = initialUsers.slice();
+    const boxEl = document.createElement("div");
+    boxEl.className = "user-management";
+
+    const headingEl = document.createElement("p");
+    headingEl.className = "account-setup__heading";
+    headingEl.textContent = "User management";
+    boxEl.appendChild(headingEl);
+
+    const rowEl = document.createElement("div");
+    rowEl.className = "form-row";
+    const labelEl = document.createElement("label");
+    labelEl.textContent = "New user name";
+    const lineEl = document.createElement("div");
+    lineEl.style.cssText = "display: flex; align-items: center; gap: 6px; flex-wrap: wrap;";
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "js-new-user-name";
+    nameInput.placeholder = "user1";
+    nameInput.autocomplete = "off";
+    nameInput.style.maxWidth = "220px";
+    const suffixEl = document.createElement("span");
+    suffixEl.style.cssText = "font-family: ui-monospace, Menlo, Consolas, monospace; color: #4a5b6b;";
+    const createBtn = document.createElement("a");
+    createBtn.href = "#";
+    createBtn.className = "action-btn action-btn--primary";
+    createBtn.textContent = "Create";
+    lineEl.append(nameInput, suffixEl, createBtn);
+    const previewEl = document.createElement("p");
+    previewEl.className = "account-setup__help";
+    rowEl.append(labelEl, lineEl, previewEl);
+    boxEl.appendChild(rowEl);
+
+    const messageEl = document.createElement("p");
+    messageEl.className = "account-setup__message";
+    boxEl.appendChild(messageEl);
+    const showMessage = (text: string, isError?: boolean) => {
+      messageEl.textContent = text;
+      messageEl.style.color = isError ? "#c0392b" : "#2c3e50";
+    };
+
+    const listEl = document.createElement("div");
+    boxEl.appendChild(listEl);
+
+    const suffix = () => sharedWebServerUserSuffix(users);
+    const fullName = () => sharedWebServerUserName(nameInput.value.trim(), users);
+    const showPreview = () => {
+      suffixEl.textContent = suffix() ? `@${suffix()}` : "";
+      const name = nameInput.value.trim();
+      previewEl.textContent = !suffix()
+        ? "This runtime has no user to take the suffix from; the name is used as typed."
+        : name
+          ? `Creates "${fullName()}".`
+          : `New users end with "@${suffix()}", like the devices of this account.`;
+    };
+    nameInput.addEventListener("input", showPreview);
+
+    let busy = false;
+    const renderUsers = () => {
+      listEl.innerHTML = "";
+      if (!users.length) {
+        listEl.textContent = "No users yet.";
+        return;
+      }
+      const tableEl = document.createElement("dl");
+      tableEl.className = "account-setup__fields";
+      users.forEach((user) => {
+        const dt = document.createElement("dt");
+        dt.textContent = user;
+        dt.style.cssText = "font-family: ui-monospace, Menlo, Consolas, monospace;";
+        const dd = document.createElement("dd");
+        const tokenBtn = document.createElement("a");
+        tokenBtn.href = "#";
+        tokenBtn.className = "action-btn";
+        tokenBtn.textContent = "Generate token";
+        const tokenEl = document.createElement("span");
+        tokenEl.style.cssText = "margin-left: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all;";
+        let confirmReplace = false;
+        tokenBtn.addEventListener("click", (event) => {
+          event.preventDefault();
+          if (busy) {
+            return;
+          }
+          busy = true;
+          tokenEl.textContent = confirmReplace ? "Replacing the token..." : "Generating a token...";
+          void (async () => {
+            try {
+              const outcome = await generateSharedWebServerUserToken(atomId, user, confirmReplace);
+              if ("hasToken" in outcome) {
+                confirmReplace = true;
+                tokenBtn.textContent = "Replace token";
+                tokenEl.textContent = "This user already has a token; anything using it stops working. Click Replace token to make a new one.";
+                return;
+              }
+              confirmReplace = false;
+              tokenBtn.textContent = "Generate token";
+              tokenEl.textContent = outcome.token;
+              const copyBtn = document.createElement("a");
+              copyBtn.href = "#";
+              copyBtn.textContent = "Copy";
+              copyBtn.style.marginLeft = "8px";
+              copyBtn.addEventListener("click", (copyEvent) => {
+                copyEvent.preventDefault();
+                void copyText(outcome.token).then((copied) => {
+                  copyBtn.textContent = copied ? "Copied" : "Copy failed";
+                });
+              });
+              tokenEl.appendChild(copyBtn);
+              showMessage(`Token generated for "${user}". It is the user's API password for the gateway.`);
+            } catch (error: unknown) {
+              tokenEl.textContent = "";
+              showMessage(`Could not generate a token for "${user}": ${describeBoomiError(error)}`, true);
+            } finally {
+              busy = false;
+            }
+          })();
+        });
+        dd.append(tokenBtn, tokenEl);
+        tableEl.append(dt, dd);
+      });
+      listEl.appendChild(tableEl);
+    };
+
+    createBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (busy) {
+        return;
+      }
+      const name = nameInput.value.trim();
+      if (!SHARED_WEB_SERVER_USER_NAME.test(name)) {
+        showMessage("Enter a user name: letters, digits, '.', '-' and '_' only (the suffix is added for you).", true);
+        return;
+      }
+      const username = fullName();
+      if (users.some((user) => user.toLowerCase() === username.toLowerCase())) {
+        showMessage(`User "${username}" already exists on this runtime.`, true);
+        return;
+      }
+      busy = true;
+      createBtn.style.pointerEvents = "none";
+      createBtn.style.opacity = "0.6";
+      showMessage(`Creating user "${username}"...`);
+      void (async () => {
+        try {
+          users = await addSharedWebServerUser(atomId, username);
+          await saveMasterAccountUsers([username]);
+          nameInput.value = "";
+          showPreview();
+          renderUsers();
+          showMessage(`Created "${username}". Generate a token for it to call the API gateway.`);
+        } catch (error: unknown) {
+          logError("user-management.create_failed", { atomId, username, message: describeBoomiError(error) });
+          showMessage(`Could not create "${username}": ${describeBoomiError(error)}`, true);
+        } finally {
+          busy = false;
+          createBtn.style.pointerEvents = "auto";
+          createBtn.style.opacity = "1";
+        }
+      })();
+    });
+    nameInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        createBtn.click();
+      }
+    });
+
+    showPreview();
+    renderUsers();
+    return boxEl;
+  }
+
+  // The Environments tab shows the box only to the account admin.
+  function appendUserManagementIfAdmin(detailsEl: HTMLElement, result: ProvisionedAccount): void {
+    void canManageSharedWebServerUsers().then((allowed) => {
+      if (allowed && detailsEl.isConnected) {
+        detailsEl.appendChild(buildUserManagementEl(result.runtime.id, result.sharedWebServer.users));
+      }
+    });
+  }
+
   function buildEnvironmentDetailsEl(result: ProvisionedAccount, title: string): HTMLElement {
     const environmentLabel =
       ENVIRONMENT_TYPES.find((type) => type.classification === result.environment.classification)?.label ||
@@ -4480,6 +4749,7 @@ ${
 
     const summaryEl = buildEnvironmentDetailsEl(result, `Account ${getBoomiAccountId()} is set up.`);
     summaryEl.id = "account-setup-summary";
+    summaryEl.appendChild(buildUserManagementEl(result.runtime.id, result.sharedWebServer.users));
     appendAccountSetupNextSteps(summaryEl);
     const rootEl = document.querySelector<HTMLElement>(".r-view") || document.body;
     rootEl.appendChild(summaryEl);
@@ -4644,9 +4914,10 @@ ${indent}</div>`;
           ]);
           logInfo("environments.loaded", { environment, runtime });
           setEnvironmentsStatus("");
-          setEnvironmentDetails(
-            buildEnvironmentDetailsEl({ environment, runtime, sharedWebServer }, environment.name)
-          );
+          const loaded = { environment, runtime, sharedWebServer };
+          const detailsEl = buildEnvironmentDetailsEl(loaded, environment.name);
+          setEnvironmentDetails(detailsEl);
+          appendUserManagementIfAdmin(detailsEl, loaded);
         }
       } catch (error: unknown) {
         logError("environments.load_failed", { environment, message: describeBoomiError(error) });
@@ -4785,7 +5056,9 @@ ${buildAccountCredentialFieldsHtml("      ")}
           formEl.remove();
           await refreshEnvironmentsTab(result.environment.id);
           setEnvironmentsStatus(`${label} environment is set up.`);
-          setEnvironmentDetails(buildEnvironmentDetailsEl(result, result.environment.name));
+          const detailsEl = buildEnvironmentDetailsEl(result, result.environment.name);
+          setEnvironmentDetails(detailsEl);
+          appendUserManagementIfAdmin(detailsEl, result);
         } catch (error: unknown) {
           currentBoomiAuthHeader = previousAuthHeader;
           logError("environments.create_failed", { classification, message: describeBoomiError(error) });
@@ -14777,19 +15050,6 @@ for (int i = 0; i < dataContext.getDataCount(); i++) {
       const v = c === "x" ? r : (r & 0x3) | 0x8;
       return v.toString(16);
     });
-  }
-
-  function getSharedWebServerUserElements(doc: Document): Element[] {
-    const result: Element[] = [];
-    const all = doc.getElementsByTagName("*");
-    for (let i = 0; i < all.length; i++) {
-      const el = all[i];
-      const localName = (el.localName || el.tagName || "").toLowerCase();
-      if (localName === "users" && el.hasAttribute("username")) {
-        result.push(el);
-      }
-    }
-    return result;
   }
 
   function findBoomiUsernameForCurrentUser(doc: Document, user: LoggedInUser | null): string | null {
