@@ -7,7 +7,7 @@ import { buildSync } from "esbuild";
 import { fileURLToPath } from "node:url";
 
 const bundled = buildSync({
-  entryPoints: [fileURLToPath(new URL("./boomi-api.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../boomi-api.ts", import.meta.url))],
   bundle: true,
   write: false,
   format: "cjs",

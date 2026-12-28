@@ -275,7 +275,7 @@ test("auth code: missing clientId -> 400; each start has unique state + challeng
 test("domain: lightning URLs are normalised to My Domain (incl. develop)", async () => {
   // insecure mode is only honoured for http://127.0.0.1|localhost, so these resolve to real hosts
   for (const [input, host] of [
-    ["orgfarm-57f5ae4bc8-dev-ed.develop.lightning.force.com/lightning/n/devedapp__Welcome", "orgfarm-57f5ae4bc8-dev-ed.develop.my.salesforce.com"],
+    ["orgfarm-0000000000-dev-ed.develop.lightning.force.com/lightning/n/devedapp__Welcome", "orgfarm-0000000000-dev-ed.develop.my.salesforce.com"],
     ["https://acme.lightning.force.com", "acme.my.salesforce.com"],
     ["acme.my.salesforce.com", "acme.my.salesforce.com"],
   ]) {

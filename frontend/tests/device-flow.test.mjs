@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { transformSync } from "esbuild";
 
-const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
 
 function slice(startMarker, endMarker) {
   const start = source.indexOf(startMarker);
@@ -22,7 +22,7 @@ function slice(startMarker, endMarker) {
 const deviceConstants = slice("  // Device flow (RFC 8628).", "  interface OAuthCallbackMessage");
 const deviceFunctions = slice("  // OAuth failures reach this code", "  // The Component object has no delete");
 // deepParse lives in util.ts; take the whole function, without its "export".
-const utilSource = readFileSync(new URL("./util.ts", import.meta.url), "utf8");
+const utilSource = readFileSync(new URL("../util.ts", import.meta.url), "utf8");
 const deepParseStart = utilSource.indexOf("export function deepParse(value: any): any {");
 const deepParseEnd = utilSource.indexOf("\n}", deepParseStart);
 if (deepParseStart < 0 || deepParseEnd < 0) {

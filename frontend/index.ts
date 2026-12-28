@@ -275,10 +275,10 @@ import {
 
   // The account a setup user chose to manage, kept for the browser session
   // (gone when the browser closes) so a reload keeps managing it.
-  const MANAGED_ACCOUNT_STORAGE_KEY = "sdca.managedAccountId";
+  const MANAGED_ACCOUNT_STORAGE_KEY = "boomiSettings.managedAccountId";
 
-  const OAUTH_TOKEN_STORAGE_KEY = "sdca.oauthLoginTokens";
-  const ACTING_USER_STORAGE_KEY = "sdca.actingUser";
+  const OAUTH_TOKEN_STORAGE_KEY = "boomiSettings.oauthLoginTokens";
+  const ACTING_USER_STORAGE_KEY = "boomiSettings.actingUser";
 
   // Boomi returns a token saved on a connection only as an encrypted blob, so it
   // cannot be reused from there. The token from the last Login is remembered here
