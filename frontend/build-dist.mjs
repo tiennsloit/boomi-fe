@@ -114,6 +114,12 @@ const html = [
 fs.writeFileSync(join(outDir, "index.html"), html);
 
 fs.rmSync(finalDir, { recursive: true, force: true });
-fs.renameSync(outDir, finalDir);
+try {
+  fs.renameSync(outDir, finalDir);
+} catch {
+  // rename can fail on Windows from security software locking the new dir
+  fs.cpSync(outDir, finalDir, { recursive: true });
+  fs.rmSync(outDir, { recursive: true, force: true });
+}
 
 console.log(`dist/ built from ${envFile}: index.html, css/ (${[...kitCss, "index.css"].join(", ")}), js/ (${[...kitJs, "index.js"].join(", ")}); ${count} VITE_* value(s); theme ${cssFile === themeFile ? theme : "generic"}`);

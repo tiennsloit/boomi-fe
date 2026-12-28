@@ -178,9 +178,11 @@ test("bundle refuses a backslash path into a forbidden folder", () => {
 test("frontend only leaves out the dev-only messaging API files", () => {
   const { frontendOnly } = require("../lib/config");
   const files = frontendOnly(DEFAULT_MAP).files.map((entry) => entry.to);
-  assert.strictEqual(files.length, 4);
+  const shared = DEFAULT_MAP.files.filter((entry) => !entry.devOnly);
+  assert.ok(shared.length >= 4);
+  assert.strictEqual(files.length, shared.length);
   assert.ok(files.every((to) => to.startsWith("custom-ui-app/")));
-  assert.strictEqual(DEFAULT_MAP.files.length, 7);
+  assert.strictEqual(DEFAULT_MAP.files.length, shared.length + 3);
   assert.deepStrictEqual(validateMap(JSON.parse(fs.readFileSync(path.join(__dirname, "..", "sync-map.example.json"), "utf8"))), []);
 });
 
@@ -270,7 +272,7 @@ test("new customer: folder from template with .env, colours and latest code", ()
   assert.match(fs.readFileSync(path.join(dest, DEFAULT_MAP.themeFile), "utf8"), /--brand-primary: #0078d4/);
   assert.match(fs.readFileSync(path.join(dest, DEFAULT_MAP.themeHtml), "utf8"), /v=8/);
   assert.strictEqual(result.colorsChanged, 1);
-  assert.strictEqual(result.copied.length, 7);
+  assert.strictEqual(result.copied.length, DEFAULT_MAP.files.length);
   assert.ok(sync.compare(path.resolve(__dirname, "../.."), dest, DEFAULT_MAP).every((row) => row.status === "identical"));
   assert.ok(sync.checkTarget(path.resolve(__dirname, "../.."), dest, DEFAULT_MAP).problems.every((p) => /PRODUCTION_ENV_KEYS|build-bundle/.test(p)) );
   assert.throws(() => template.createCustomer({ templateZip: zip, parentDir: parent, folderName: "acme", env, map: DEFAULT_MAP }), /already exists/);

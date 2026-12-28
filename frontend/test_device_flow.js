@@ -21,7 +21,14 @@ function slice(startMarker, endMarker) {
 
 const deviceConstants = slice("  // Device flow (RFC 8628).", "  interface OAuthCallbackMessage");
 const deviceFunctions = slice("  // OAuth failures reach this code", "  // The Component object has no delete");
-const deepParseFn = slice("  function deepParse(value: any): any {", "  // The routes the gateway publishes");
+// deepParse lives in util.ts; take the whole function, without its "export".
+const utilSource = readFileSync(new URL("./util.ts", import.meta.url), "utf8");
+const deepParseStart = utilSource.indexOf("export function deepParse(value: any): any {");
+const deepParseEnd = utilSource.indexOf("\n}", deepParseStart);
+if (deepParseStart < 0 || deepParseEnd < 0) {
+  throw new Error("util.ts no longer contains deepParse");
+}
+const deepParseFn = utilSource.slice(deepParseStart + "export ".length, deepParseEnd + 2);
 
 // Everything the sliced code reaches for that lives elsewhere in index.ts.
 const harness = `

@@ -22,23 +22,11 @@ app.use(express.json({ limit: "5mb" }));
 
 const MessageTypes = {
   EXECUTE_FLOW: "execute-flow",
-  EXECUTE_JOB_PRINTER: "execute-job-printer",
-  EXECUTE_JOB_SCANNER: "execute-job-scanner",
-  GET_APP_BASE: "get-app-base",
   GET_APP_SETTINGS: "get-app-settings",
   GET_JOB_RESULT: "get-job-result",
   GET_LAST_JOB: "get-last-job",
-  SHOW_LAUNCHER: "show-launcher",
-  SHOW_JOB_LOGS: "show-job-logs",
   INIT: "init",
-  LOAD_ITEM: "load-item",
-  LOGOUT_USER: "logout-user",
-  SAVE_ITEM: "save-item",
-  DEVICE_STATUS_UPDATED: "device-status-updated",
-  RESET_AUTO_LOGOUT_TIMER: "reset-auto-logout-timer",
-  GET_LOGGEDIN_USER: "get-loggedin-user",
-  GET_STATUS: "get-status",
-  GET_APP_INFO: "get-app-info"
+  GET_LOGGEDIN_USER: "get-loggedin-user"
 };
 
 const jobs = new Map();
