@@ -65,18 +65,39 @@ function logError(stage, details) {
   }));
 }
 
+// undici gives up connecting after 10 s, which a slow or busy network to
+// Boomi exceeds (seen: 11 s for the TLS handshake), and then reports only
+// "fetch failed". Allow a minute to connect; a connection that never opened
+// never sent the request, so it is also tried once more.
+const CONNECT_TIMEOUT_MS = 60000;
+const CONNECT_ATTEMPTS = 2;
+
+function directAgent() {
+  return new Agent({ connect: { timeout: CONNECT_TIMEOUT_MS } });
+}
+
+function proxyAgent(uri) {
+  return new ProxyAgent({ uri, proxyTls: { timeout: CONNECT_TIMEOUT_MS }, requestTls: { timeout: CONNECT_TIMEOUT_MS } });
+}
+
+function isConnectTimeout(error) {
+  const code = (error && error.cause && error.cause.code) || (error && error.code);
+  return code === "UND_ERR_CONNECT_TIMEOUT";
+}
+
 function configureFetchProxyFromEnv() {
   const httpsProxy = process.env.HTTPS_PROXY || process.env.https_proxy;
   const httpProxy = process.env.HTTP_PROXY || process.env.http_proxy;
   const proxyUrl = httpsProxy || httpProxy;
 
   if (!proxyUrl) {
+    setGlobalDispatcher(directAgent());
     logInfo("proxy.not_configured", { reason: "No HTTP(S)_PROXY env var set" });
     return;
   }
 
   try {
-    setGlobalDispatcher(new ProxyAgent(proxyUrl));
+    setGlobalDispatcher(proxyAgent(proxyUrl));
     logInfo("proxy.configured", {
       proxyHost: new URL(proxyUrl).host,
       source: httpsProxy ? "HTTPS_PROXY" : "HTTP_PROXY"
@@ -363,7 +384,7 @@ async function runExternalRequestJob(jobId, requestConfig) {
 
     const requestProxyUrl = enableProxy ? buildProxyUrl(proxyConfig) : null;
     if (requestProxyUrl) {
-      requestDispatcher = new ProxyAgent(requestProxyUrl);
+      requestDispatcher = proxyAgent(requestProxyUrl);
       fetchOptions.dispatcher = requestDispatcher;
       logInfo("job.fetch.proxy_applied", {
         jobId,
@@ -371,7 +392,7 @@ async function runExternalRequestJob(jobId, requestConfig) {
         source: "request.proxy"
       });
     } else if (!enableProxy) {
-      requestDispatcher = new Agent();
+      requestDispatcher = directAgent();
       fetchOptions.dispatcher = requestDispatcher;
       logInfo("job.fetch.proxy_disabled", {
         jobId,
@@ -379,7 +400,18 @@ async function runExternalRequestJob(jobId, requestConfig) {
       });
     }
 
-    let response = await undiciFetch(requestConfig.url, fetchOptions);
+    let response;
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        response = await undiciFetch(requestConfig.url, fetchOptions);
+        break;
+      } catch (error) {
+        if (attempt >= CONNECT_ATTEMPTS || !isConnectTimeout(error)) {
+          throw error;
+        }
+        logInfo("job.fetch.connect_retry", { jobId, url: requestConfig.url, attempt, connectTimeoutMs: CONNECT_TIMEOUT_MS });
+      }
+    }
     let bodyText = await response.text();
     let contentType = (response.headers.get("content-type") || "").toLowerCase();
     let headersObj = {};
