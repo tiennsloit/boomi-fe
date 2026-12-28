@@ -18,6 +18,7 @@ const DEFAULT_MAP = {
     { from: "frontend/index.ts", to: "custom-ui-app/src/custom-ui/index.ts" },
     { from: "frontend/constants.ts", to: "custom-ui-app/src/custom-ui/constants.ts" },
     { from: "frontend/record-crypto.ts", to: "custom-ui-app/src/custom-ui/record-crypto.ts" },
+    { from: "frontend/shared-web-server-users.ts", to: "custom-ui-app/src/custom-ui/shared-web-server-users.ts" },
     { from: "server/server.js", to: "custom-messaging-api/server.js", devOnly: true },
     { from: "server/constants.js", to: "custom-messaging-api/constants.js", devOnly: true },
     { from: "server/dev.js", to: "custom-messaging-api/dev.js", devOnly: true }
