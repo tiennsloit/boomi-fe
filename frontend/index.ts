@@ -3605,6 +3605,33 @@ import {
     };
   }
 
+  // Folder update (POST Folder/<id>, the same form as the other updates here)
+  // renames in place: the record keeps its id and its admin email folder.
+  function buildMasterFolderUpdateRequest(folderId: string, body: Record<string, unknown>): BoomiSendRequest {
+    return {
+      url: `${BOOMI_LIVE_API_ROOT}/${BOOMI_MASTER_ACCOUNT_ID}/Folder/${encodeURIComponent(folderId)}`,
+      method: "POST",
+      contentType: "application/json",
+      headers: { Authorization: BOOMI_MASTER_LIVE_AUTH_HEADER, Accept: "application/json" },
+      body: JSON.stringify({ id: folderId, ...body }),
+      skipHttpError: true,
+      outputBody: true
+    };
+  }
+
+  async function renameMasterFolder(folderId: string, name: string, parentId: string, stepLabel: string): Promise<void> {
+    const result: unknown = await executeBoomiRequestLogged(
+      `account-setup.${stepLabel}-rename`,
+      buildMasterFolderUpdateRequest(folderId, { name, parentId }),
+      ""
+    );
+    const parsed = deepParse(result) as Record<string, unknown> | null;
+    if (!parsed || typeof parsed !== "object" || parsed.name !== name) {
+      const text = typeof result === "string" ? result : JSON.stringify(result);
+      throw new Error(`Boomi did not rename the master account folder: ${String(text).slice(0, 200)}`);
+    }
+  }
+
   function collectLiveFolders(source: unknown): Array<{ id: string; name: string }> {
     const parsed = deepParse(source);
     const results = parsed && typeof parsed === "object" ? (parsed as { result?: unknown }).result : null;
@@ -3804,6 +3831,60 @@ import {
     const folderId = await ensureMasterFolder(`${getMasterFolderPrefix(classification)}${storedToken}`, accountFolderId, "master-folder");
     await ensureMasterFolder(adminEmail.replace(/^BOOMI_TOKEN\./, ""), folderId, "master-email-folder");
     logInfo("account-setup.master_record_saved", { masterAccountId: BOOMI_MASTER_ACCOUNT_ID, folderId });
+  }
+
+  // A new API token for an account whose old one was revoked: every saved
+  // record of the account (Test, Production, legacy) is renamed to the new
+  // token, and its admin email folder to the given email, so the login, a
+  // reload and Switch user all use it. An environment in classifications
+  // with no record yet gets one. Returns how many records were written.
+  async function updateMasterAccountToken(apiToken: string, adminEmail: string, classifications: string[]): Promise<number> {
+    const accountId = getBoomiAccountId();
+    const email = adminEmail.replace(/^BOOMI_TOKEN\./, "").trim();
+    const storedToken = await encryptToken(apiToken, RECORD_ENCRYPTION_KEY);
+    const rootId = await ensureMasterFolder(MASTER_CUSTOMER_ACCOUNTS_FOLDER, "", "master-root");
+    const accountFolderId = await ensureMasterFolder(accountId, rootId, "master-account");
+    const children = await queryMasterFolders("master-folder", {
+      operator: "EQUALS",
+      property: "parentId",
+      argument: [accountFolderId]
+    });
+    const recordTypes: Array<{ classification?: string; prefix: string }> = [
+      ...ENVIRONMENT_TYPES.map((type) => ({ classification: type.classification, prefix: getMasterFolderPrefix(type.classification, accountId) })),
+      { prefix: getMasterFolderPrefix(undefined, accountId) }
+    ];
+    // Longest prefix first: the legacy "<accountId>-" also starts the others.
+    const sortedTypes = recordTypes.slice().sort((a, b) => b.prefix.length - a.prefix.length);
+    const covered = new Set<string>();
+    let written = 0;
+    for (const folder of children) {
+      const type = sortedTypes.find((entry) => folder.name.startsWith(entry.prefix) && folder.name.length > entry.prefix.length);
+      if (!type) {
+        continue; // the Users folder, or another account's
+      }
+      if (type.classification) {
+        covered.add(type.classification);
+      }
+      const newName = `${type.prefix}${storedToken}`;
+      if (folder.name !== newName) {
+        await renameMasterFolder(folder.id, newName, accountFolderId, "master-folder");
+      }
+      const emailFolders = await queryMasterFolders("master-email", { operator: "EQUALS", property: "parentId", argument: [folder.id] });
+      if (!emailFolders[0]) {
+        await ensureMasterFolder(email, folder.id, "master-email-folder");
+      } else if (emailFolders[0].name.toLowerCase() !== email.toLowerCase()) {
+        await renameMasterFolder(emailFolders[0].id, email, folder.id, "master-email-folder");
+      }
+      written += 1;
+    }
+    for (const classification of classifications) {
+      if (!covered.has(classification)) {
+        await saveMasterAccountRecord(apiToken, email, classification);
+        written += 1;
+      }
+    }
+    logInfo("account-setup.master_token_updated", { accountId, adminEmail: email, records: written });
+    return written;
   }
 
   // The Shared Web Server users of an account's runtimes, kept beside its
@@ -4657,8 +4738,9 @@ ${
         tokenBtn.href = "#";
         tokenBtn.className = "action-btn";
         tokenBtn.textContent = "Generate token";
-        const tokenEl = document.createElement("span");
-        tokenEl.style.cssText = "margin-left: 8px; font-family: ui-monospace, Menlo, Consolas, monospace; word-break: break-all;";
+        // Under the buttons, in the normal font; only a token itself is code.
+        const tokenEl = document.createElement("div");
+        tokenEl.style.cssText = "margin-top: 6px; font-size: 13px; color: #4a5b6b; word-break: break-all;";
         let confirmReplace = false;
         tokenBtn.addEventListener("click", (event) => {
           event.preventDefault();
@@ -4678,7 +4760,11 @@ ${
               }
               confirmReplace = false;
               tokenBtn.textContent = "Generate token";
-              tokenEl.textContent = outcome.token;
+              tokenEl.textContent = "";
+              const codeEl = document.createElement("code");
+              codeEl.textContent = outcome.token;
+              codeEl.style.cssText = "font-family: ui-monospace, Menlo, Consolas, monospace; color: #2c3e50;";
+              tokenEl.appendChild(codeEl);
               const copyBtn = document.createElement("a");
               copyBtn.href = "#";
               copyBtn.textContent = "Copy";
@@ -4699,7 +4785,32 @@ ${
             }
           })();
         });
-        dd.append(tokenBtn, tokenEl);
+        dd.appendChild(tokenBtn);
+        // Same as the header's Switch user: work as this user (its token and
+        // connections) in the account being managed. Only a setup user
+        // managing a chosen account can switch.
+        if (needsAccountIdInput() && readManagedAccountId()) {
+          const isActing = readActingUser().toLowerCase() === user.toLowerCase();
+          const switchEl = document.createElement("a");
+          switchEl.href = "#";
+          switchEl.style.marginLeft = "12px";
+          switchEl.textContent = isActing ? "Current user" : "Switch to this user";
+          if (isActing) {
+            switchEl.removeAttribute("href");
+            switchEl.style.color = "#6b7885";
+          } else {
+            switchEl.addEventListener("click", (event) => {
+              event.preventDefault();
+              if (busy) {
+                return;
+              }
+              writeActingUser(user);
+              window.location.reload();
+            });
+          }
+          dd.appendChild(switchEl);
+        }
+        dd.appendChild(tokenEl);
         tableEl.append(dt, dd);
       });
       listEl.appendChild(tableEl);
@@ -5482,6 +5593,14 @@ ${buildAccountCredentialFieldsHtml("      ")}
             };
           }
           showMessage(`Found ${environments.length === 1 ? "an environment" : "environments"} for account ${enteredAccountId}. Choose one and manage the account.`);
+          if (apiToken) {
+            offerTokenSave(
+              formEl,
+              apiToken,
+              adminEmail,
+              environments.map((environment) => environment.classification || "TEST")
+            );
+          }
           if (manageEl) {
             manageEl.style.display = "";
             manageEl.scrollIntoView({ block: "nearest" });
@@ -5513,6 +5632,62 @@ ${buildAccountCredentialFieldsHtml("      ")}
         }
       }
     })();
+  }
+
+  // After a search worked with a typed API token: a Save button beside the
+  // token puts it in the master account, replacing the saved one (revoked
+  // tokens otherwise break every reload and Switch user). Always offered;
+  // the admin knows whether it is new, and saving the same one changes
+  // nothing. Typing in the field again takes it away, since that token has
+  // not been checked.
+  function offerTokenSave(formEl: HTMLElement, apiToken: string, adminEmail: string, classifications: string[]): void {
+    const tokenInput = formEl.querySelector<HTMLInputElement>(".js-token-input");
+    if (!tokenInput || !tokenInput.parentElement) {
+      return;
+    }
+    formEl.querySelector(".js-token-save")?.remove();
+
+    const rowEl = document.createElement("div");
+    rowEl.className = "js-token-save";
+    rowEl.style.cssText = "display: flex; align-items: center; gap: 10px; margin-top: 6px; flex-wrap: wrap;";
+    const saveBtn = document.createElement("a");
+    saveBtn.href = "#";
+    saveBtn.className = "action-btn action-btn--primary";
+    saveBtn.textContent = "Save";
+    const noteEl = document.createElement("span");
+    noteEl.style.cssText = "font-size: 13px;";
+    const note = (text: string, isError?: boolean) => paintMessage(noteEl, text, isError, "#4a5b6b");
+    rowEl.append(saveBtn, noteEl);
+    tokenInput.insertAdjacentElement("afterend", rowEl);
+    note("This token works. Save it to the master account so reloads and Switch user use it.");
+
+    tokenInput.addEventListener("input", () => rowEl.remove(), { once: true });
+    let saving = false;
+    saveBtn.addEventListener("click", (event) => {
+      event.preventDefault();
+      if (saving) {
+        return;
+      }
+      saving = true;
+      saveBtn.style.pointerEvents = "none";
+      saveBtn.style.opacity = "0.6";
+      note("Saving the token to the master account...");
+      void (async () => {
+        try {
+          await updateMasterAccountToken(apiToken, adminEmail, classifications);
+          saveBtn.style.display = "none";
+          note(`Saved: ${maskSecret(apiToken)} is now the token of ${getBoomiAccountId()} (admin ${adminEmail.replace(/^BOOMI_TOKEN\./, "")}).`);
+          paintMessage(noteEl, noteEl.textContent || "", false, "#1e7e34");
+        } catch (error: unknown) {
+          logError("account-setup.master_token_update_failed", { message: describeBoomiError(error) });
+          note(`Could not save the token: ${describeBoomiError(error)}`, true);
+          saveBtn.style.pointerEvents = "auto";
+          saveBtn.style.opacity = "1";
+        } finally {
+          saving = false;
+        }
+      })();
+    });
   }
 
   function handleAccountSetupContinue(formEl: HTMLElement, _onReady: () => void): void {
