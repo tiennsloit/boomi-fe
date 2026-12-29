@@ -113,6 +113,28 @@ export const CUSTOM_UI_STYLES = `
   font-size: 14px;
 }
 
+/* User management: users of a deleted environment or runtime. */
+.user-management__unavailable {
+  margin-top: 12px;
+}
+.user-management__badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: #eceff1;
+  color: #6b7885;
+  font-size: 12px;
+}
+
+/* Saved-setup lookup, right under the Account Id field. */
+.account-setup__saved {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.account-setup__saved:empty {
+  display: none;
+}
+
 /* A message still in progress: green spinner in front of its text. */
 .is-busy::before {
   content: "";

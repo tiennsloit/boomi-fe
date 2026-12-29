@@ -80,7 +80,8 @@ import {
   setSharedWebServerUserToken,
   sharedWebServerUserHasToken,
   sharedWebServerUserName,
-  sharedWebServerUserSuffix
+  sharedWebServerUserSuffix,
+  usersNotOnRuntime
 } from "./shared-web-server-users";
 import {
   ApiGatewayNotFoundError,
@@ -191,7 +192,6 @@ import {
   findMasterAccountRecord,
   listMasterAccountEnvironments,
   listMasterAccounts,
-  saveMasterAccountRecord,
   saveMasterAccountRecordIfMissing,
   listMasterAccountUsers,
   saveMasterAccountUsers,
@@ -379,17 +379,24 @@ import {
   }
 
   // "Administrator (no user)" plus the given users, the chosen one selected.
-  function buildActingUserSelect(users: string[], chosen: string): HTMLSelectElement {
+  // unavailable: users of a deleted environment or runtime, shown but not
+  // offered (they cannot log in any more).
+  function buildActingUserSelect(users: string[], chosen: string, unavailable: string[] = []): HTMLSelectElement {
     const selectEl = document.createElement("select");
-    const add = (value: string, text: string) => {
+    const gone = new Set(unavailable.map((user) => user.toLowerCase()));
+    const add = (value: string, text: string, disabled = false) => {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = text;
+      option.disabled = disabled;
       option.selected = value === chosen;
       selectEl.appendChild(option);
     };
     add("", "Administrator (no user)");
-    users.forEach((user) => add(user, user));
+    users.forEach((user) => {
+      const isGone = gone.has(user.toLowerCase());
+      add(user, isGone ? `${user} (not available)` : user, isGone);
+    });
     return selectEl;
   }
 
@@ -451,7 +458,8 @@ import {
           ? getSharedWebServerUserElements(parseXmlDocument(state.sharedWebServerXmlCache)).map((el) => el.getAttribute("username") || "")
           : [];
         const users = [...saved, ...live].filter((user, index, all) => !!user && all.indexOf(user) === index);
-        const selectEl = buildActingUserSelect(users, actingUser);
+        // Without the runtime's list nothing can be told apart, so none is marked.
+        const selectEl = buildActingUserSelect(users, actingUser, live.length ? usersNotOnRuntime(saved, live) : []);
         selectEl.addEventListener("change", () => {
           writeActingUser(selectEl.value);
           window.location.reload();
@@ -2413,7 +2421,7 @@ import {
         <input type="text" id="account-setup-account-id" class="js-account-id-input" autocomplete="off"${askAccountId ? "" : " readonly"} />
         <p class="account-setup__help">${
           askAccountId ? "The Boomi account to search, and to create the environment and runtime in." : "Taken from your email address."
-        }</p>
+        }</p>${askAccountId ? '\n        <p class="account-setup__saved" id="account-setup-saved" aria-live="polite"></p>' : ""}
       </div>
 `;
     formEl.innerHTML = `
@@ -2694,7 +2702,8 @@ ${
   function fillSavedSetup(formEl: HTMLElement, accountId: string): void {
     const tokenInput = formEl.querySelector<HTMLInputElement>(".js-token-input");
     const emailInput = formEl.querySelector<HTMLInputElement>(".js-email-input");
-    const messageEl = formEl.querySelector<HTMLElement>("#account-setup-message");
+    // Shown under the Account Id, where the user is looking when they pick one.
+    const messageEl = formEl.querySelector<HTMLElement>("#account-setup-saved");
     if (!tokenInput || !emailInput) {
       return;
     }
@@ -2876,6 +2885,11 @@ ${
 
     const listEl = document.createElement("div");
     boxEl.appendChild(listEl);
+    // Saved in the master account but not on this runtime (filled in below).
+    const unavailableEl = document.createElement("div");
+    unavailableEl.className = "user-management__unavailable";
+    boxEl.appendChild(unavailableEl);
+    let savedUsers: string[] = [];
 
     const suffix = () => sharedWebServerUserSuffix(users);
     const fullName = () => sharedWebServerUserName(nameInput.value.trim(), users);
@@ -2891,7 +2905,33 @@ ${
     nameInput.addEventListener("input", showPreview);
 
     let busy = false;
+    const renderUnavailable = () => {
+      unavailableEl.innerHTML = "";
+      const gone = usersNotOnRuntime(savedUsers, users);
+      if (!gone.length) {
+        return;
+      }
+      const titleEl = document.createElement("p");
+      titleEl.className = "account-setup__help";
+      titleEl.textContent =
+        "Saved in the master account, but not on this runtime: their environment or runtime was deleted, so they can no longer log in. Create them again above if they are still needed.";
+      const tableEl = document.createElement("dl");
+      tableEl.className = "account-setup__fields";
+      gone.forEach((user) => {
+        const dt = document.createElement("dt");
+        dt.textContent = user;
+        dt.style.cssText = "font-family: ui-monospace, Menlo, Consolas, monospace; color: #6b7885;";
+        const dd = document.createElement("dd");
+        const badgeEl = document.createElement("span");
+        badgeEl.className = "user-management__badge";
+        badgeEl.textContent = "Not available";
+        dd.appendChild(badgeEl);
+        tableEl.append(dt, dd);
+      });
+      unavailableEl.append(titleEl, tableEl);
+    };
     const renderUsers = () => {
+      renderUnavailable();
       listEl.innerHTML = "";
       if (!users.length) {
         listEl.textContent = "No users yet.";
@@ -3031,6 +3071,15 @@ ${
 
     showPreview();
     renderUsers();
+    void listMasterAccountUsers(getBoomiAccountId())
+      .then((saved) => {
+        savedUsers = saved;
+        renderUnavailable();
+      })
+      .catch((error: unknown) => {
+        // Only the list of old users is missing; the runtime's users work.
+        logError("user-management.master_users_failed", { message: describeBoomiError(error) });
+      });
     return boxEl;
   }
 
@@ -3839,7 +3888,9 @@ ${buildAccountCredentialFieldsHtml("      ")}
         state.currentSharedWebServerAtomId = result.runtime.id;
         showMessage("Saving account record...");
         try {
-          await saveMasterAccountRecord(apiToken, adminEmail, environment.classification || classification);
+          // An account whose environment was deleted (and is now created
+          // again) keeps one record: the old one is updated to this token.
+          await updateMasterAccountToken(apiToken, adminEmail, [environment.classification || classification]);
         } catch (error: unknown) {
           // The account itself is set up; only the reuse-on-next-login record
           // failed, so carry on and say so.

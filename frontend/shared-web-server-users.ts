@@ -39,6 +39,14 @@ export function sharedWebServerUserSuffix(users: string[]): string {
   return withAt ? withAt.slice(withAt.lastIndexOf("@") + 1) : "";
 }
 
+// Users saved in the master account that this runtime does not have: they
+// belonged to an environment or runtime that was deleted (a free trial that
+// ended, say) and can no longer log in. Compared without letter case.
+export function usersNotOnRuntime(saved: string[], runtimeUsers: string[]): string[] {
+  const live = new Set(runtimeUsers.map((user) => user.toLowerCase()));
+  return saved.filter((user, index, all) => !!user && !live.has(user.toLowerCase()) && all.indexOf(user) === index);
+}
+
 export function sharedWebServerUserName(name: string, users: string[]): string {
   const suffix = sharedWebServerUserSuffix(users);
   return suffix ? `${name}@${suffix}` : name;

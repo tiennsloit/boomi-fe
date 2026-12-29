@@ -25,6 +25,13 @@ function folderStore(initial = []) {
     if (send.url.endsWith("/Folder/query")) {
       return queryResult(folders.filter((folder) => matches(folder, body.QueryFilter.expression)));
     }
+    const update = send.url.match(/\/Folder\/([^/]+)$/);
+    if (update && update[1] !== "query") {
+      const folder = folders.find((entry) => entry.id === decodeURIComponent(update[1]));
+      if (!folder) throw new Error("folderStore: no folder " + update[1]);
+      Object.assign(folder, { name: body.name, parentId: body.parentId ?? folder.parentId });
+      return ok(folder);
+    }
     if (send.url.endsWith("/Folder")) {
       const created = { id: "new-" + nextId++, name: body.name, parentId: body.parentId };
       folders.push(created);
@@ -205,4 +212,15 @@ test("listMasterAccounts gives an empty list when the root folder does not exist
 test("a refused master login is reported, not read as 'no record'", async () => {
   app.boomiApi.setMessagingClient(fakeClient(() => ok("<UserMessage><Data>Authentication failed.</Data></UserMessage>")));
   await assert.rejects(app.masterRecords.findMasterAccountRecord(), /Could not look up the setup records in the master account: Authentication failed\./);
+});
+
+test("a new environment with a new token updates the saved record instead of adding a second one", async () => {
+  // The old environment was deleted; its record still holds the old token.
+  start(RECORD("TEST-acme-ABC123-old-token"));
+  await app.masterRecords.updateMasterAccountToken("new-token", "BOOMI_TOKEN.admin@acme.com", ["TEST"]);
+  const records = store.folders.filter((folder) => folder.parentId === "acct" && folder.name.startsWith("TEST-"));
+  assert.equal(records.length, 1, "still one Test record");
+  const found = await app.masterRecords.findMasterAccountRecord("TEST");
+  assert.equal(found.apiToken, "new-token");
+  assert.equal(found.adminEmail, "admin@acme.com");
 });

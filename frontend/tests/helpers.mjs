@@ -34,6 +34,7 @@ const ENTRY = `
   export * as masterRecords from "./master-records";
   export * as oauth from "./oauth";
   export * as recordCrypto from "./record-crypto";
+  export * as sharedWebServerUsers from "./shared-web-server-users";
   export * as stateModule from "./state";
   export * as templates from "./templates";
   export * as uploadResults from "./upload-results";
